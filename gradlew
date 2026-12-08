@@ -370,7 +370,7 @@ save_prefix_common() {
         NONSTOP*) ;;
         *)
             # Make sure we aren't in a prefixed container (like a Git for Windows shell)
-            case \`uname -a\` in
+            case "$(uname -a)" in
                 MINGW64*|MSYS*|MINGW32*) ;;
                 *) GNU_SUFFIX=" true" ;;
             esac
