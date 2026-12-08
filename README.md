@@ -205,7 +205,7 @@ A: 在 Magisk 模块管理器中卸载，或手动删除：
 1. **SU 模式** (`/system/xbin/su` 或 `/system/bin/su` 存在但不是 SuperSU)
 2. **SuperSU** (检测脚本特征: `#!/system/bin/sh` + `# M` 尾部)
 3. **Magisk** (`/sbin/su` 存在，Magisk 常将 su 放置于此)
-4. **KernelSU** (`/system/lib/modules/kernelsu.ko` 内核模块加载，或 `su` 被 hook)
+4. **KernelSU** (`lsmod`/`/proc/modules` 输出中有 `kernelsu`，或 `su` 被 hook)
 
 ### 安全性说明
 
