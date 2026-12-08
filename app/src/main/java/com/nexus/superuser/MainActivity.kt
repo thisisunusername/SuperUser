@@ -51,10 +51,15 @@ class MainActivity : AppCompatActivity() {
             sb.append("✓ 已激活(Magisk) - /sbin/su 存在\n\n")
         }
         
-        // 检查内核模块
-        val kernelSuKo = File("/system/lib/modules/kernelsu.ko")
-        if (kernelSuKo.exists()) {
-            sb.append("✓ 已激活(KernelSU) - kernelsu.ko 模块已加载\n\n")
+        // 检查 /proc/modules 或 lsmod 输出，判断是否有 kernelsu
+        try {
+            val process = Runtime.getRuntime().exec(arrayOf("sh", "-c", "lsmod | grep -q kernelsu"))
+            val exitCode = process.waitFor()
+            if (exitCode == 0) {
+                sb.append("✓ 已激活(KernelSU) - 内核模块 lsmod 输出中有 kernelsu\n\n")
+            }
+        } catch (e: Exception) {
+            // 忽略异常
         }
         
         if (sb.toString().isEmpty()) {
