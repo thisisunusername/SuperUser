@@ -1,0 +1,8 @@
+# SuperUser daemons
+service suu_d /system/bin/suu
+    class main
+    disabled
+    oneshot
+
+# SuperUser socket
+socket suu stream 660 root shell

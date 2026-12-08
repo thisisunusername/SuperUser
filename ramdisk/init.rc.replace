@@ -1,0 +1,8 @@
+### SuperUser Modification ###
+service suu_daemon /system/bin/suu
+    class main
+    disabled
+    oneshot
+
+### SuperUser Socket ###
+socket suu stream 660 root shell
