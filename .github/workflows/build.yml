@@ -55,6 +55,9 @@ jobs:
     - name: Compile superuser.ko
       run: |
         set -e
+        MODDIR="$GITHUB_WORKSPACE/su"
+        ls -la "$MODDIR"
+        test -f "$MODDIR/Makefile"
         cd "$HOME/gki/common"
         export ARCH=arm64
         export CROSS_COMPILE=aarch64-linux-gnu-
@@ -66,8 +69,8 @@ jobs:
         ./scripts/config --enable CONFIG_MODULE_UNLOAD
         make -j"$(nproc)" olddefconfig
         make -j"$(nproc)" modules_prepare
-        make -j"$(nproc)" M="$GITHUB_WORKSPACE/su" modules
-        find "$GITHUB_WORKSPACE/su" -name '*.ko' -exec ls -lh {} \;
+        make -j"$(nproc)" M="$MODDIR" modules
+        find "$MODDIR" -name '*.ko' -exec ls -lh {} \;
 
     - name: Stage module
       run: |

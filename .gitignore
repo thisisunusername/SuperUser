@@ -80,7 +80,12 @@ lint/tmp/
 Thumbs.db
 
 # SuperUser specific
-su/
 *.so
-kjf
 libksu.so
+
+# kernel module build outputs (keep sources)
+su/*.o
+su/*.ko
+su/.*.cmd
+su/modules.order
+su/Module.symvers
