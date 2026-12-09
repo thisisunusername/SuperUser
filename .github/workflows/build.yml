@@ -24,6 +24,7 @@ jobs:
   # ---------------------------------------------------------------------------
   kernel-module:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -94,7 +95,11 @@ jobs:
         ./scripts/config --enable CONFIG_MODULES
         ./scripts/config --enable CONFIG_MODULE_UNLOAD
         make -j"$(nproc)" olddefconfig
-        make -j"$(nproc)" modules_prepare
+        # modules_prepare alone does not produce Module.symvers on 6.6+, and
+        # modpost then refuses to link the module ("undefined!"). Building the
+        # real vmlinux + modules first generates a proper symbol table.
+        make -j"$(nproc)" vmlinux
+        make -j"$(nproc)" modules
         make -j"$(nproc)" M="$MODDIR" modules
         find "$MODDIR" -name '*.ko' -exec ls -lh {} \;
 
