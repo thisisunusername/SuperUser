@@ -1,4 +1,4 @@
-name: Build Android App
+name: Build APK
 
 on:
   push:
@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -60,19 +63,36 @@ jobs:
         done
         exit 1
 
-    - name: Generate SHA256 hash
-      run: sha256sum app/build/outputs/apk/debug/app-debug.apk
+    - name: Prepare APK file
+      id: apk
+      run: |
+        SRC=app/build/outputs/apk/debug/app-debug.apk
+        test -f "$SRC"
+        SHA=$(git rev-parse --short HEAD)
+        NAME="SuperUser-${SHA}.apk"
+        cp "$SRC" "$NAME"
+        echo "path=$NAME" >> "$GITHUB_OUTPUT"
+        echo "name=$NAME" >> "$GITHUB_OUTPUT"
+        ls -lh "$NAME"
+        sha256sum "$NAME"
 
-    - name: Upload APK
+    - name: Upload raw APK (artifact)
       uses: actions/upload-artifact@v4
       with:
-        name: app-debug
-        path: app/build/outputs/apk/debug/app-debug.apk
+        name: SuperUser-apk
+        path: ${{ steps.apk.outputs.path }}
+        if-no-files-found: error
+        compression-level: 0
 
-    - name: Create Release
-      if: startsWith(github.ref, 'refs/tags/')
-      uses: softprops/action-gh-release@v1
+    - name: Publish APK to release
+      uses: softprops/action-gh-release@v2
       with:
-        files: app/build/outputs/apk/debug/app-debug.apk
+        tag_name: build-${{ github.run_number }}
+        name: SuperUser build ${{ github.run_number }}
+        body: |
+          提交: ${{ github.sha }}
+          自动构建产物，直接下载 .apk 安装。
+        files: ${{ steps.apk.outputs.path }}
+        fail_on_unmatched_files: true
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
