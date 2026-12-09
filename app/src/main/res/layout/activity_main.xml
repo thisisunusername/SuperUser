@@ -53,6 +53,19 @@
                 android:text="内核模式（加载 superuser.ko，仅 hook /system/bin/su）" />
         </RadioGroup>
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="内核 KMI（内核模式使用）"
+            android:textSize="13sp"
+            android:textColor="#FF506070" />
+
+        <Spinner
+            android:id="@+id/kmiSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
         <Button
             android:id="@+id/pickButton"
             android:layout_width="match_parent"
