@@ -1,5 +1,6 @@
 package com.nexus.superuser
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Button
@@ -44,6 +45,10 @@ class MainActivity : AppCompatActivity() {
         progress = findViewById(R.id.progress)
 
         statusText.text = checkSU()
+
+        findViewById<Button>(R.id.superuserButton).setOnClickListener {
+            startActivity(Intent(this, com.nexus.superuser.allowlist.SuperUserActivity::class.java))
+        }
 
         pickButton.setOnClickListener {
             pickImage.launch(arrayOf("*/*"))

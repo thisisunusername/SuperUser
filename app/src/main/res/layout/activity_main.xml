@@ -19,10 +19,17 @@
             android:textColor="#FF102030" />
 
         <Button
+            android:id="@+id/superuserButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="超级用户（应用授权）" />
+
+        <Button
             android:id="@+id/pickButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="10dp"
             android:text="选择 boot / init_boot 镜像并修补" />
 
         <ProgressBar
