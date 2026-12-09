@@ -1,12 +1,10 @@
 package com.nexus.superuser
 
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
-import kotlin.system.exitProcess
 
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,12 +23,10 @@ class MainActivity : AppCompatActivity() {
     private fun checkSU(): String {
         val sb = StringBuilder()
         
-        // 检查 /system/xbin/su
         if (File("/system/xbin/su").exists()) {
             sb.append("✓ 已激活(SU模式) - /system/xbin/su 存在\n\n")
         }
         
-        // 检查 /system/bin/su
         val systemSu = File("/system/bin/su")
         if (systemSu.exists()) {
             val isSuperSU = systemSu.canExecute() && checkSuperSU(systemSu)
@@ -45,12 +41,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         
-        // 检查 /sbin/su
         if (File("/sbin/su").exists()) {
             sb.append("✓ 已激活(Magisk) - /sbin/su 存在\n\n")
         }
         
-        // 检查 /proc/modules 或 lsmod 输出，判断是否有 kernelsu
         try {
             val process = Runtime.getRuntime().exec(arrayOf("sh", "-c", "lsmod | grep -q kernelsu"))
             val exitCode = process.waitFor()
@@ -72,7 +66,7 @@ class MainActivity : AppCompatActivity() {
     private fun checkSuperSU(file: File): Boolean {
         val lines = file.readLines()
         val superSUHeader = "#!/system/bin/sh"
-        val superSUFooter = "# M" // SuperSU 的尾部特征
+        val superSUFooter = "# M"
         return lines.take(10).any { it.contains(superSUHeader) } && 
                lines.takeLast(10).any { it.contains(superSUFooter) }
     }
