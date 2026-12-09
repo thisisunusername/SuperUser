@@ -1,11 +1,20 @@
 package com.nexus.superuser.patch
 
+/** Which backend gets embedded into the patched ramdisk. */
+enum class PatchMode(val label: String, val description: String) {
+    USERSPACE(
+        "用户空间模式",
+        "只注入 init rc 与 suu 守护进程，不需要内核模块，兼容性最好"
+    ),
+    KERNEL(
+        "内核模式",
+        "注入 init rc、suu 守护进程和 superuser.ko，由 init 加载模块，" +
+            "内核仅 hook /system/bin/su"
+    )
+}
+
 /**
- * Text payload injected into the ramdisk.
- *
- * The app writes a dedicated rc file next to the existing init scripts and
- * also appends an import line to init.rc, so the daemon is started no matter
- * whether the ROM auto-loads extra rc files.
+ * Text and file payloads injected into the ramdisk for each mode.
  */
 object RamdiskPayload {
 
@@ -13,27 +22,44 @@ object RamdiskPayload {
     const val SOCKET_NAME = "suu"
     const val SOCKET_PATH = "/dev/socket/suu"
     const val DAEMON_PATH = "/system/bin/suu"
+    const val KO_NAME = "superuser.ko"
+    const val KO_RAMDISK_DIR = "lib/modules"
 
-    /** Marker used to detect an already-patched init.rc. */
+    /** Detects an already patched init.rc. */
     const val MARKER = "# --- SuperUser begin ---"
+    /** Detects an rc generated for a specific mode. */
+    const val MODE_MARKER_KERNEL = "# superuser-mode: kernel"
+    const val MODE_MARKER_USERSPACE = "# superuser-mode: userspace"
 
-    val RC_CONTENT: String = """
-        # SuperUser - generated at patch time, do not edit
-        on early-init
-            mkdir /dev/socket 0755 root shell
-            chmod 0755 /dev/socket
+    fun rcContent(mode: PatchMode): String {
+        val modeLine = if (mode == PatchMode.KERNEL) MODE_MARKER_KERNEL else MODE_MARKER_USERSPACE
+        val loadModule = if (mode == PatchMode.KERNEL) {
+            """
+    on post-fs-data
+        insmod /$KO_RAMDISK_DIR/$KO_NAME
+            """.trimIndent()
+        } else ""
 
-        service suu_daemon $DAEMON_PATH --daemonize
-            class main
-            user root
-            group root shell
-            socket $SOCKET_NAME stream 0660 root shell
-            disabled
-            oneshot
+        return """
+            # SuperUser - generated at patch time, do not edit
+            $modeLine
+            on early-init
+                mkdir /dev/socket 0755 root shell
+                chmod 0755 /dev/socket
+            $loadModule
 
-        on property:sys.boot_completed=1
-            start suu_daemon
-    """.trimIndent() + "\n"
+            service suu_daemon $DAEMON_PATH --daemonize
+                class main
+                user root
+                group root shell
+                socket $SOCKET_NAME stream 0660 root shell
+                disabled
+                oneshot
+
+            on property:sys.boot_completed=1
+                start suu_daemon
+        """.trimIndent() + "\n"
+    }
 
     val INIT_RC_SNIPPET: String = """
         $MARKER

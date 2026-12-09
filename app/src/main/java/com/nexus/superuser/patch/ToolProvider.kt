@@ -53,6 +53,19 @@ class ToolProvider(private val context: Context) {
         return out
     }
 
+    /**
+     * The GKI kernel module (superuser.ko), shipped as libsuperuser_ko.so so it
+     * survives installation. Returns null when the build did not produce one.
+     */
+    fun kernelModuleOrNull(): File? {
+        val name = "libsuperuser_ko.so"
+        val out = File(workRoot, "superuser.ko")
+        if (out.exists() && out.length() > 0L) return out
+        val bundled = locateNativeLib(name) ?: return null
+        bundled.copyTo(out, overwrite = true)
+        return out
+    }
+
     private fun locateNativeLib(name: String): File? {
         val abi = currentAbi()
         val candidates = listOfNotNull(

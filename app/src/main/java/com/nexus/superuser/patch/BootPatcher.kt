@@ -10,6 +10,7 @@ enum class PatchStep(val label: String) {
     UNPACK("解包镜像"),
     INJECT_RC("注入 init rc"),
     INJECT_DAEMON("注入 suu 守护进程"),
+    INJECT_MODULE("注入内核模块"),
     REPACK("打包镜像"),
     VERIFY("校验结果"),
     DONE("完成")
@@ -28,8 +29,10 @@ data class PatchResult(
 /**
  * End-to-end boot / init_boot patcher built on the bundled magiskboot binary.
  *
- * Flow: unpack -> inject init.superuser.rc -> (optionally) import it from
- * init.rc -> inject suu daemon -> repack -> verify by unpacking again.
+ * Two backends are supported:
+ *  - USERSPACE: rc + suu daemon only (no kernel modification)
+ *  - KERNEL   : rc + suu daemon + superuser.ko, loaded by init; the module hooks
+ *               only /system/bin/su (see su/su.ko.c)
  */
 class BootPatcher(private val context: Context) {
 
@@ -46,7 +49,9 @@ class BootPatcher(private val context: Context) {
         false
     }
 
-    fun patch(image: File, onStep: (PatchProgress) -> Unit): PatchResult {
+    fun isKernelModuleAvailable(): Boolean = provider.kernelModuleOrNull() != null
+
+    fun patch(image: File, mode: PatchMode, onStep: (PatchProgress) -> Unit): PatchResult {
         val log = mutableListOf<String>()
         val details = mutableMapOf<String, String>()
 
@@ -56,8 +61,9 @@ class BootPatcher(private val context: Context) {
         }
 
         return try {
-            step(PatchStep.PREPARE, image.name, 0.02f)
+            step(PatchStep.PREPARE, "${image.name} · ${mode.label}", 0.02f)
             require(image.exists() && image.length() > 0L) { "镜像文件为空或不存在" }
+            details["mode"] = mode.name
 
             val work = File(workRoot, "work_${System.currentTimeMillis()}").apply { mkdirs() }
             log.add("工作目录: ${work.absolutePath}")
@@ -68,7 +74,7 @@ class BootPatcher(private val context: Context) {
             val localImage = File(work, image.name)
             image.copyTo(localImage, overwrite = true)
 
-            step(PatchStep.UNPACK, "magiskboot unpack -h ${image.name}", 0.25f)
+            step(PatchStep.UNPACK, "magiskboot unpack -h ${image.name}", 0.22f)
             val unpack = magisk.unpack(localImage, work)
             log.add(unpack.output.trim())
             if (!unpack.ok) {
@@ -85,16 +91,17 @@ class BootPatcher(private val context: Context) {
             }
             parseDetection(unpack.output, details)
 
-            step(PatchStep.INJECT_RC, RamdiskPayload.RC_NAME, 0.45f)
+            // 1. rc file
+            step(PatchStep.INJECT_RC, RamdiskPayload.RC_NAME, 0.4f)
             val rc = File(work, RamdiskPayload.RC_NAME)
-            rc.writeText(RamdiskPayload.RC_CONTENT)
+            rc.writeText(RamdiskPayload.rcContent(mode))
             val addRc = magisk.add(work, rc, RamdiskPayload.RC_NAME, "0644")
             log.add(addRc.output.trim())
             if (!addRc.ok) {
                 return PatchResult(false, null, "写入 rc 失败: ${addRc.output.take(300)}", log, details)
             }
 
-            // make sure init actually imports the new file
+            // 2. make init import it
             val initRc = File(work, "init.rc")
             if (magisk.extract(work, "init.rc").ok && initRc.exists()) {
                 val text = initRc.readText()
@@ -106,23 +113,46 @@ class BootPatcher(private val context: Context) {
                     log.add("init.rc 已包含 import 语句，跳过")
                 }
             } else {
-                log.add("警告: 未找到 init.rc（可能是 init_boot 镜像，属正常情况）")
+                log.add("提示: 未找到 init.rc（init_boot 镜像正常情况）")
             }
 
-            step(PatchStep.INJECT_DAEMON, "suu", 0.62f)
+            // 3. suu daemon
+            step(PatchStep.INJECT_DAEMON, "suu", 0.58f)
             val daemon = provider.suuOrNull()
             if (daemon == null) {
-                log.add("未内置 suu 守护进程，rc 已就绪，稍后可由模块提供二进制")
+                log.add("未内置 suu 守护进程，rc 已就绪，可由模块补充二进制")
                 details["daemon"] = "external"
             } else {
-                val addDaemon = magisk.add(work, daemon, "suu", "0755")
-                log.add(addDaemon.output.trim())
+                val r = magisk.add(work, daemon, "suu", "0755")
+                log.add(r.output.trim())
                 details["daemon"] = "bundled"
-                if (!addDaemon.ok) {
-                    return PatchResult(false, null, "写入守护进程失败: ${addDaemon.output.take(300)}", log, details)
+                if (!r.ok) {
+                    return PatchResult(false, null, "写入守护进程失败: ${r.output.take(300)}", log, details)
                 }
             }
 
+            // 4. kernel module (kernel mode only)
+            if (mode == PatchMode.KERNEL) {
+                step(PatchStep.INJECT_MODULE, RamdiskPayload.KO_NAME, 0.68f)
+                val ko = provider.kernelModuleOrNull()
+                if (ko == null) {
+                    return PatchResult(
+                        false, null,
+                        "内核模式需要 superuser.ko，但当前 APK 未内置\n" +
+                            "请使用 CI 构建（.github/workflows/build.yml 会编译 GKI 模块）",
+                        log, details
+                    )
+                }
+                magisk.cpio(work, "mkdir", RamdiskPayload.KO_RAMDISK_DIR, "0755")
+                val r = magisk.add(work, ko, "${RamdiskPayload.KO_RAMDISK_DIR}/${RamdiskPayload.KO_NAME}", "0644")
+                log.add(r.output.trim())
+                details["ko_size"] = ko.length().toString()
+                if (!r.ok) {
+                    return PatchResult(false, null, "写入内核模块失败: ${r.output.take(300)}", log, details)
+                }
+            }
+
+            // 5. repack
             step(PatchStep.REPACK, "", 0.78f)
             val outName = "patched_${image.name}"
             val pack = magisk.pack(work, outName)
@@ -136,8 +166,9 @@ class BootPatcher(private val context: Context) {
                 return PatchResult(false, null, "打包未生成输出文件", log, details)
             }
 
+            // 6. verify
             step(PatchStep.VERIFY, "重新解包校验", 0.9f)
-            val report = Verifier(context).verify(out)
+            val report = Verifier(context).verify(out, mode)
             log.addAll(report.messages)
             details.putAll(report.details)
             if (!report.ok) {
@@ -148,7 +179,7 @@ class BootPatcher(private val context: Context) {
             out.copyTo(finalFile, overwrite = true)
 
             step(PatchStep.DONE, finalFile.absolutePath, 1f)
-            return PatchResult(true, finalFile, "修补并校验成功", log, details)
+            return PatchResult(true, finalFile, "修补并校验成功（${mode.label}）", log, details)
         } catch (e: Exception) {
             log.add("异常: ${e.message}")
             return PatchResult(false, null, e.message ?: "未知错误", log, details)

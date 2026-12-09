@@ -25,6 +25,34 @@
             android:layout_marginTop="18dp"
             android:text="超级用户（应用授权）" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="修补模式"
+            android:textSize="13sp"
+            android:textColor="#FF506070" />
+
+        <RadioGroup
+            android:id="@+id/modeGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/modeUserspace"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="用户空间模式（推荐，无需内核模块）" />
+
+            <RadioButton
+                android:id="@+id/modeKernel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="内核模式（加载 superuser.ko，仅 hook /system/bin/su）" />
+        </RadioGroup>
+
         <Button
             android:id="@+id/pickButton"
             android:layout_width="match_parent"
