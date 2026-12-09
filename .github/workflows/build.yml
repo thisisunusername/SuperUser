@@ -11,9 +11,6 @@ permissions:
   contents: write
 
 env:
-  # GKI kernel used to compile superuser.ko out-of-tree.
-  # android12-5.10 is the LTS branch shared by most modern devices.
-  GKI_MANIFEST: https://android.googlesource.com/kernel/manifest
   GKI_BRANCH: common-android12-5.10
 
 jobs:
@@ -27,47 +24,52 @@ jobs:
       run: |
         sudo apt-get update -qq
         sudo apt-get install -y -qq bc bison flex libelf-dev libssl-dev \
-          build-essential git python3 zip unzip curl
+          build-essential git python3 zip unzip curl xz-utils
+        sudo apt-get install -y -qq gcc-aarch64-linux-gnu
 
     - name: Fetch GKI kernel tree
       run: |
-        mkdir -p $HOME/gki
-        cd $HOME/gki
-        git clone --depth 1 -b ${{ env.GKI_BRANCH }} \
-          https://android.googlesource.com/kernel/common common
+        set -e
+        git config --global http.postBuffer 524288000
+        mkdir -p "$HOME/gki"
+        cd "$HOME/gki"
+        for i in 1 2 3; do
+          rm -rf common
+          if git clone --depth 1 --single-branch --no-tags \
+               -b "$GKI_BRANCH" \
+               https://android.googlesource.com/kernel/common common; then
+            break
+          fi
+          echo "clone attempt $i failed, retrying"
+          sleep 15
+        done
+        test -d common/.git
         cd common
-        git rev-parse HEAD | tee $GITHUB_WORKSPACE/kernel-rev.txt
+        git rev-parse HEAD | tee "$GITHUB_WORKSPACE/kernel-rev.txt"
 
     - name: Compile superuser.ko
       run: |
-        cd $HOME/gki/common
+        set -e
+        cd "$HOME/gki/common"
         export ARCH=arm64
         export CROSS_COMPILE=aarch64-linux-gnu-
-        sudo apt-get install -y -qq gcc-aarch64-linux-gnu
-        make -j"$(nproc)" defconfig > /dev/null
-        # GKI always enables arm64 and modules; keep it minimal but loadable
-        ./scripts/config --module CONFIG_KPROBES
+        make -j"$(nproc)" defconfig
         ./scripts/config --enable CONFIG_KPROBES
         ./scripts/config --enable CONFIG_KALLSYMS
         ./scripts/config --enable CONFIG_KALLSYMS_ALL
         ./scripts/config --enable CONFIG_MODULES
         ./scripts/config --enable CONFIG_MODULE_UNLOAD
-        make -j"$(nproc)" olddefconfig > /dev/null
+        make -j"$(nproc)" olddefconfig
         make -j"$(nproc)" modules_prepare
-        make -j"$(nproc)" M=$GITHUB_WORKSPACE/su modules
-        ls -la $GITHUB_WORKSPACE/su/*.ko
+        make -j"$(nproc)" M="$GITHUB_WORKSPACE/su" modules
+        find "$GITHUB_WORKSPACE/su" -name '*.ko' -exec ls -lh {} \;
 
-    - name: Stage module for APK
+    - name: Stage module
       run: |
         set -e
         KO=$(find "$GITHUB_WORKSPACE/su" -name '*.ko' | head -1)
         test -n "$KO"
-        for abi in arm64-v8a armeabi-v7a; do
-          mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/$abi"
-          cp "$KO" "$GITHUB_WORKSPACE/app/src/main/jniLibs/$abi/libsuperuser_ko.so"
-        done
         cp "$KO" "$GITHUB_WORKSPACE/superuser.ko"
-        file "$KO" || true
         ls -lh "$GITHUB_WORKSPACE/superuser.ko"
 
     - name: Upload kernel module
@@ -97,7 +99,7 @@ jobs:
       with:
         packages: 'platforms;android-34 build-tools;34.0.0 platform-tools'
 
-    - name: Download compiled kernel module
+    - name: Download kernel module
       uses: actions/download-artifact@v4
       with:
         name: superuser-ko
@@ -119,19 +121,17 @@ jobs:
           SRC="lib/$abi/libmagiskboot.so"
           if [ -f "$SRC" ]; then
             cp "$SRC" "$DEST/libmagiskboot.so"
-            echo "bundled magiskboot for $abi"
+            echo "magiskboot $abi ok"
           else
             echo "::warning::magiskboot missing for $abi"
           fi
         done
 
-        # kernel module comes from the kernel-module job
         test -f /tmp/ko/superuser.ko
         for abi in arm64-v8a armeabi-v7a; do
           cp /tmp/ko/superuser.ko "$GITHUB_WORKSPACE/app/src/main/jniLibs/$abi/libsuperuser_ko.so"
         done
         cp /tmp/ko/superuser.ko "$GITHUB_WORKSPACE/superuser.ko"
-        ls -lh "$GITHUB_WORKSPACE"/app/src/main/jniLibs/*/libsuperuser_ko.so
 
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
@@ -155,10 +155,9 @@ jobs:
         NAME="SuperUser-${SHA}.apk"
         cp "$SRC" "$NAME"
         echo "path=$NAME" >> "$GITHUB_OUTPUT"
-        ls -lh "$NAME" superuser.ko
         sha256sum "$NAME" superuser.ko
 
-    - name: Upload raw APK (artifact)
+    - name: Upload APK artifact
       uses: actions/upload-artifact@v4
       with:
         name: SuperUser-apk
@@ -166,15 +165,16 @@ jobs:
         if-no-files-found: error
         compression-level: 0
 
-    - name: Publish APK + kernel module to release
+    - name: Publish release
       uses: softprops/action-gh-release@v2
       with:
         tag_name: build-${{ github.run_number }}
         name: SuperUser build ${{ github.run_number }}
         body: |
           提交: ${{ github.sha }}
-          - `SuperUser-*.apk` 应用本体（内含 magiskboot 与 superuser.ko）
-          - `superuser.ko` GKI arm64 内核模块（可单独 insmod 测试）
+
+          - `SuperUser-*.apk` — 应用本体（内含 magiskboot 与 superuser.ko）
+          - `superuser.ko` — GKI arm64 内核模块，可单独 insmod 测试
         files: |
           ${{ steps.apk.outputs.path }}
           superuser.ko
