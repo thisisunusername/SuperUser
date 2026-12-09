@@ -22,11 +22,39 @@ Android Root 管理器检测 + boot 镜像一键修补工具。
 1. 解包镜像（magiskboot unpack -h）
 2. 注入 `init.superuser.rc`（创建 `/dev/socket/suu`、定义 `suu_daemon` 服务）
 3. 向 `init.rc` 追加 `import /init.superuser.rc`
-4. 若随包提供 `suu` 守护进程则一并注入
-5. 重新打包（magiskboot repack -h）
-6. 校验：再次解包，确认 rc 存在、内容包含 `service suu_daemon` 与 `socket suu stream`
+4. （内核模式）注入 `superuser.ko` 到 `lib/modules/`，并在 rc 中 `insmod`
+5. 若随包提供 `suu` 守护进程则一并注入
+6. 重新打包（magiskboot repack -h）
+7. 校验：再次解包，确认 rc / ko / insmod 全部就位
 
 修补产物保存到应用外部目录：`Android/data/com.nexus.superuser/files/patched_*.img`
+
+### 两种修补模式
+
+主界面可选择：
+
+| 模式 | 注入内容 | 说明 |
+|---|---|---|
+| **用户空间模式**（默认） | init rc + suu 守护进程 | 不触碰内核，兼容性最好 |
+| **内核模式** | init rc + suu 守护进程 + `superuser.ko` | 由 init `insmod` 加载模块 |
+
+内核模块与 KernelSU 的设计**不同**：
+
+- 不替换内核镜像、不预留魔术 syscall、不提供 prctl/ioctl 后门
+- **只 hook `/system/bin/su` 的 execve**，其它任何二进制/系统调用保持原样
+- 通过 init 的 rc 加载模块并启动守护进程（`insmod` + `start suu_daemon`）
+- 模块加载本身即代表“已激活”，`lsmod | grep superuser` 可验证
+
+源码：`su/su.ko.c`（hook 实现）、`su/Makefile`、`su/init.superuser.kernel.rc`
+
+### 超级用户（应用授权）
+
+主界面「超级用户（应用授权）」入口：
+
+- 列出所有已安装用户应用及其 package name
+- 开关控制是否授权 root
+- 写入 `/data/adb/superuser_allowlist.txt`（`<package>|<uid>|<granted>`）
+- **无 root 时仍可进入**，但列表只读、开关禁用，顶部给出原因提示
 
 ### 支持的镜像
 
