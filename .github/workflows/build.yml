@@ -10,10 +10,14 @@ on:
 permissions:
   contents: write
 
-env:
-  GKI_BRANCH: common-android12-5.10
-
 jobs:
+  # ---------------------------------------------------------------------------
+  # Compile superuser.ko against a GKI kernel tree.
+  #
+  # Google's googlesource.com is unreachable from some networks, so we use the
+  # public GitHub mirror of android/kernel/common instead. The branch name there
+  # is "android12-5.10" (no "common-" prefix).
+  # ---------------------------------------------------------------------------
   kernel-module:
     runs-on: ubuntu-latest
     steps:
@@ -24,20 +28,20 @@ jobs:
       run: |
         sudo apt-get update -qq
         sudo apt-get install -y -qq bc bison flex libelf-dev libssl-dev \
-          build-essential git python3 zip unzip curl xz-utils
+          build-essential git python3 zip unzip curl
         sudo apt-get install -y -qq gcc-aarch64-linux-gnu
 
-    - name: Fetch GKI kernel tree
+    - name: Fetch GKI kernel tree (GitHub mirror)
       run: |
         set -e
         git config --global http.postBuffer 524288000
         mkdir -p "$HOME/gki"
         cd "$HOME/gki"
+        BRANCH="android12-5.10"
         for i in 1 2 3; do
           rm -rf common
-          if git clone --depth 1 --single-branch --no-tags \
-               -b "$GKI_BRANCH" \
-               https://android.googlesource.com/kernel/common common; then
+          if git clone --depth 1 --single-branch --no-tags -b "$BRANCH" \
+               https://github.com/aosp-mirror/kernel_common.git common; then
             break
           fi
           echo "clone attempt $i failed, retrying"
@@ -45,6 +49,7 @@ jobs:
         done
         test -d common/.git
         cd common
+        git rev-parse --abbrev-ref HEAD
         git rev-parse HEAD | tee "$GITHUB_WORKSPACE/kernel-rev.txt"
 
     - name: Compile superuser.ko
