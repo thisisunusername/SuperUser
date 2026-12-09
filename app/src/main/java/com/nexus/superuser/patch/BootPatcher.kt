@@ -49,9 +49,17 @@ class BootPatcher(private val context: Context) {
         false
     }
 
-    fun isKernelModuleAvailable(): Boolean = provider.kernelModuleOrNull() != null
+    fun isKernelModuleAvailable(kmi: Kmi): Boolean = provider.kernelModuleOrNull(kmi) != null
 
-    fun patch(image: File, mode: PatchMode, onStep: (PatchProgress) -> Unit): PatchResult {
+    /** KMIs bundled in this APK. */
+    fun bundledKmis(): List<Kmi> = provider.bundledKmis()
+
+    fun patch(
+        image: File,
+        mode: PatchMode,
+        kmi: Kmi?,
+        onStep: (PatchProgress) -> Unit
+    ): PatchResult {
         val log = mutableListOf<String>()
         val details = mutableMapOf<String, String>()
 
@@ -133,18 +141,30 @@ class BootPatcher(private val context: Context) {
 
             // 4. kernel module (kernel mode only)
             if (mode == PatchMode.KERNEL) {
-                step(PatchStep.INJECT_MODULE, RamdiskPayload.KO_NAME, 0.68f)
-                val ko = provider.kernelModuleOrNull()
+                val selected = kmi ?: Kmi.detect()
+                if (selected == null) {
+                    return PatchResult(
+                        false, null,
+                        "无法识别当前内核 KMI，请手动选择对应版本",
+                        log, details
+                    )
+                }
+                step(PatchStep.INJECT_MODULE, "${RamdiskPayload.KO_NAME} (${selected.id})", 0.68f)
+                details["kmi"] = selected.id
+                val ko = provider.kernelModuleOrNull(selected)
                 if (ko == null) {
                     return PatchResult(
                         false, null,
-                        "内核模式需要 superuser.ko，但当前 APK 未内置\n" +
-                            "请使用 CI 构建（.github/workflows/build.yml 会编译 GKI 模块）",
+                        "内核模式需要 ${selected.id} 的 superuser.ko，但当前 APK 未内置\n" +
+                            "请使用 CI 构建（.github/workflows/build.yml 会按 KMI 编译）",
                         log, details
                     )
                 }
                 magisk.cpio(work, "mkdir", RamdiskPayload.KO_RAMDISK_DIR, "0755")
-                val r = magisk.add(work, ko, "${RamdiskPayload.KO_RAMDISK_DIR}/${RamdiskPayload.KO_NAME}", "0644")
+                val r = magisk.add(
+                    work, ko,
+                    "${RamdiskPayload.KO_RAMDISK_DIR}/${RamdiskPayload.KO_NAME}", "0644"
+                )
                 log.add(r.output.trim())
                 details["ko_size"] = ko.length().toString()
                 if (!r.ok) {
@@ -168,7 +188,7 @@ class BootPatcher(private val context: Context) {
 
             // 6. verify
             step(PatchStep.VERIFY, "重新解包校验", 0.9f)
-            val report = Verifier(context).verify(out, mode)
+            val report = Verifier(context).verify(out, mode, kmi)
             log.addAll(report.messages)
             details.putAll(report.details)
             if (!report.ok) {

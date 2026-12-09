@@ -18,7 +18,7 @@ class Verifier(private val context: Context) {
 
     private val magisk = MagiskBoot(context)
 
-    fun verify(patched: File, mode: PatchMode): Report {
+    fun verify(patched: File, mode: PatchMode, kmi: Kmi? = null): Report {
         val messages = mutableListOf<String>()
         val details = mutableMapOf<String, String>()
 
@@ -90,6 +90,7 @@ class Verifier(private val context: Context) {
             }
             messages.add("已确认内核模块 $koPath 与 insmod 语句")
             details["mode"] = "kernel"
+            details["kmi"] = (kmi ?: Kmi.detect())?.id ?: "unknown"
         } else {
             if (rc.contains("insmod")) {
                 messages.add("提示: 用户空间模式仍包含 insmod（可能重复修补）")

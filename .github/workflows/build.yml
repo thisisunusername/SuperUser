@@ -10,16 +10,41 @@ on:
 permissions:
   contents: write
 
+env:
+  # Kernel tree mirror that is reachable from everywhere (Google's
+  # googlesource.com is blocked on some networks).
+  GKI_MIRROR: https://github.com/aosp-mirror/kernel_common.git
+
 jobs:
   # ---------------------------------------------------------------------------
-  # Compile superuser.ko against a GKI kernel tree.
+  # Compile superuser.ko once per supported KMI.
   #
-  # Google's googlesource.com is unreachable from some networks, so we use the
-  # public GitHub mirror of android/kernel/common instead. The branch name there
-  # is "android12-5.10" (no "common-" prefix).
+  # Each matrix entry maps an Android release to its GKI branch; the branch
+  # name on aosp-mirror/kernel_common is simply "androidXX-Y.ZZ".
   # ---------------------------------------------------------------------------
   kernel-module:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kmi: android12-5.10
+            branch: android12-5.10
+          - kmi: android13-5.10
+            branch: android13-5.10
+          - kmi: android13-5.15
+            branch: android13-5.15
+          - kmi: android14-5.15
+            branch: android14-5.15
+          - kmi: android14-6.1
+            branch: android14-6.1
+          - kmi: android15-6.6
+            branch: android15-6.6
+          - kmi: android16-6.12
+            branch: android16-6.12
+          - kmi: android17-6.18
+            branch: android17-6.18
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -31,17 +56,18 @@ jobs:
           build-essential git python3 zip unzip curl
         sudo apt-get install -y -qq gcc-aarch64-linux-gnu
 
-    - name: Fetch GKI kernel tree (GitHub mirror)
+    - name: Fetch GKI kernel tree (${{ matrix.kmi }})
       run: |
         set -e
         git config --global http.postBuffer 524288000
         mkdir -p "$HOME/gki"
         cd "$HOME/gki"
-        BRANCH="android12-5.10"
         for i in 1 2 3; do
           rm -rf common
-          if git clone --depth 1 --single-branch --no-tags -b "$BRANCH" \
-               https://github.com/aosp-mirror/kernel_common.git common; then
+          if git clone --depth 1 --single-branch --no-tags \
+               -b "${{ matrix.branch }}" \
+               "$GKI_MIRROR" common; then
+            echo "cloned ${{ matrix.branch }}"
             break
           fi
           echo "clone attempt $i failed, retrying"
@@ -50,14 +76,14 @@ jobs:
         test -d common/.git
         cd common
         git rev-parse --abbrev-ref HEAD
-        git rev-parse HEAD | tee "$GITHUB_WORKSPACE/kernel-rev.txt"
+        git rev-parse HEAD
 
-    - name: Compile superuser.ko
+    - name: Compile superuser.ko (${{ matrix.kmi }})
       run: |
         set -e
         MODDIR="$GITHUB_WORKSPACE/su"
-        ls -la "$MODDIR"
         test -f "$MODDIR/Makefile"
+        test -f "$MODDIR/superuser.c"
         cd "$HOME/gki/common"
         export ARCH=arm64
         export CROSS_COMPILE=aarch64-linux-gnu-
@@ -72,19 +98,22 @@ jobs:
         make -j"$(nproc)" M="$MODDIR" modules
         find "$MODDIR" -name '*.ko' -exec ls -lh {} \;
 
-    - name: Stage module
+    - name: Stage module (${{ matrix.kmi }})
       run: |
         set -e
         KO=$(find "$GITHUB_WORKSPACE/su" -name '*.ko' | head -1)
         test -n "$KO"
-        cp "$KO" "$GITHUB_WORKSPACE/superuser.ko"
-        ls -lh "$GITHUB_WORKSPACE/superuser.ko"
+        mkdir -p "$GITHUB_WORKSPACE/out"
+        cp "$KO" "$GITHUB_WORKSPACE/out/superuser-${{ matrix.kmi }}.ko"
+        ls -lh "$GITHUB_WORKSPACE/out/"
+        # modinfo helps spot ABI mismatches
+        modinfo "$KO" 2>/dev/null | head -10 || true
 
-    - name: Upload kernel module
+    - name: Upload module
       uses: actions/upload-artifact@v4
       with:
-        name: superuser-ko
-        path: superuser.ko
+        name: ko-${{ matrix.kmi }}
+        path: out/superuser-${{ matrix.kmi }}.ko
         if-no-files-found: error
 
   build:
@@ -107,13 +136,14 @@ jobs:
       with:
         packages: 'platforms;android-34 build-tools;34.0.0 platform-tools'
 
-    - name: Download kernel module
+    - name: Download all kernel modules
       uses: actions/download-artifact@v4
       with:
-        name: superuser-ko
+        pattern: ko-*
         path: /tmp/ko
+        merge-multiple: true
 
-    - name: Bundle magiskboot and superuser.ko
+    - name: Bundle magiskboot and all kernel modules
       run: |
         set -e
         cd /tmp
@@ -135,11 +165,15 @@ jobs:
           fi
         done
 
-        test -f /tmp/ko/superuser.ko
-        for abi in arm64-v8a armeabi-v7a; do
-          cp /tmp/ko/superuser.ko "$GITHUB_WORKSPACE/app/src/main/jniLibs/$abi/libsuperuser_ko.so"
+        ls -la /tmp/ko
+        mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets/ko"
+        for f in /tmp/ko/superuser-*.ko; do
+          test -f "$f" || continue
+          base=$(basename "$f")
+          cp "$f" "$GITHUB_WORKSPACE/app/src/main/assets/ko/$base"
+          echo "bundled $base ($(stat -c%s "$f") bytes)"
         done
-        cp /tmp/ko/superuser.ko "$GITHUB_WORKSPACE/superuser.ko"
+        ls -lh "$GITHUB_WORKSPACE/app/src/main/assets/ko/"
 
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
@@ -163,7 +197,8 @@ jobs:
         NAME="SuperUser-${SHA}.apk"
         cp "$SRC" "$NAME"
         echo "path=$NAME" >> "$GITHUB_OUTPUT"
-        sha256sum "$NAME" superuser.ko
+        sha256sum "$NAME"
+        ls -lh /tmp/ko/
 
     - name: Upload APK artifact
       uses: actions/upload-artifact@v4
@@ -173,6 +208,14 @@ jobs:
         if-no-files-found: error
         compression-level: 0
 
+    - name: Collect all ko files for release
+      run: |
+        set -e
+        mkdir -p dist
+        cp "${{ steps.apk.outputs.path }}" dist/
+        cp /tmp/ko/superuser-*.ko dist/ || true
+        ls -lh dist/
+
     - name: Publish release
       uses: softprops/action-gh-release@v2
       with:
@@ -181,11 +224,22 @@ jobs:
         body: |
           提交: ${{ github.sha }}
 
-          - `SuperUser-*.apk` — 应用本体（内含 magiskboot 与 superuser.ko）
-          - `superuser.ko` — GKI arm64 内核模块，可单独 insmod 测试
-        files: |
-          ${{ steps.apk.outputs.path }}
-          superuser.ko
-        fail_on_unmatched_files: true
+          **APK**: `SuperUser-*.apk` — 含 magiskboot 与全部 KMI 的 superuser.ko
+
+          **内核模块**（按 KMI 各自编译，可单独 insmod）:
+          ${{ env.KMI_LIST }}
+
+          | KMI | 文件 |
+          |---|---|
+          | android12-5.10 | `superuser-android12-5.10.ko` |
+          | android13-5.10 | `superuser-android13-5.10.ko` |
+          | android13-5.15 | `superuser-android13-5.15.ko` |
+          | android14-5.15 | `superuser-android14-5.15.ko` |
+          | android14-6.1  | `superuser-android14-6.1.ko` |
+          | android15-6.6  | `superuser-android15-6.6.ko` |
+          | android16-6.12 | `superuser-android16-6.12.ko` |
+          | android17-6.18 | `superuser-android17-6.18.ko` |
+        files: dist/*
+        fail_on_unmatched_files: false
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

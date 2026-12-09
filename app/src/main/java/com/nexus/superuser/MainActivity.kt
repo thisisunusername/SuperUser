@@ -3,14 +3,19 @@ package com.nexus.superuser
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.RadioButton
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.nexus.superuser.patch.BootPatcher
+import com.nexus.superuser.patch.Kmi
 import com.nexus.superuser.patch.PatchMode
 import com.nexus.superuser.patch.PatchProgress
 import com.nexus.superuser.patch.PatchResult
@@ -23,6 +28,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logText: TextView
     private lateinit var pickButton: Button
     private lateinit var progress: ProgressBar
+    private lateinit var kmiSpinner: Spinner
+    private var kmiList: List<Kmi> = emptyList()
+    private var autoDetect = true
     private val worker = Executors.newSingleThreadExecutor()
 
     private val pickImage = registerForActivityResult(
@@ -45,8 +53,10 @@ class MainActivity : AppCompatActivity() {
         logText = findViewById(R.id.logText)
         pickButton = findViewById(R.id.pickButton)
         progress = findViewById(R.id.progress)
+        kmiSpinner = findViewById(R.id.kmiSpinner)
 
         statusText.text = checkSU()
+        setupKmiSpinner()
 
         findViewById<Button>(R.id.superuserButton).setOnClickListener {
             startActivity(Intent(this, com.nexus.superuser.allowlist.SuperUserActivity::class.java))
@@ -84,10 +94,14 @@ class MainActivity : AppCompatActivity() {
         progress.visibility = ProgressBar.VISIBLE
         logText.text = ""
         val mode = selectedMode()
-        statusText.text = "开始修补: ${image.name}\n模式: ${mode.label}"
+        val kmi = selectedKmi()
+        statusText.text = buildString {
+            append("开始修补: ${image.name}\n模式: ${mode.label}")
+            if (mode == PatchMode.KERNEL) append("\nKMI: ${kmi?.id ?: "未知"}")
+        }
 
         worker.execute {
-            val result = BootPatcher(this).patch(image, mode) { p: PatchProgress ->
+            val result = BootPatcher(this).patch(image, mode, kmi) { p: PatchProgress ->
                 runOnUiThread {
                     progress.progress = (p.fraction * 100).toInt()
                     statusText.text = "${p.step.label}\n${p.message}"
@@ -100,6 +114,34 @@ class MainActivity : AppCompatActivity() {
     private fun selectedMode(): PatchMode =
         if (findViewById<RadioButton>(R.id.modeKernel).isChecked) PatchMode.KERNEL
         else PatchMode.USERSPACE
+
+    private fun selectedKmi(): Kmi? {
+        if (autoDetect) return Kmi.detect()
+        val pos = kmiSpinner.selectedItemPosition - 1 // item 0 is "自动检测"
+        return if (pos in kmiList.indices) kmiList[pos] else Kmi.detect()
+    }
+
+    /** Populates the KMI spinner, marking which modules this APK actually has. */
+    private fun setupKmiSpinner() {
+        val bundled = BootPatcher(this).bundledKmis()
+        kmiList = Kmi.values().toList()
+        val labels = kmiList.map { kmi ->
+            val mark = if (kmi in bundled) "✓" else "（未内置）"
+            "$mark ${kmi.label}"
+        }.toMutableList()
+        labels.add(0, "自动检测（${Kmi.detect()?.id ?: "未知"}）")
+        autoDetect = true
+
+        kmiSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, labels
+        )
+        kmiSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) {
+                autoDetect = position == 0
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+    }
 
     private fun showResult(r: PatchResult) {
         pickButton.isEnabled = true

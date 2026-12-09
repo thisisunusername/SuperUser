@@ -6,11 +6,49 @@ import java.io.IOException
 import java.util.zip.ZipFile
 
 /**
- * Locates and extracts the bundled magiskboot binary.
+ * Supported GKI Kernel Module Interfaces.
  *
- * The binary is shipped as `libmagiskboot.so` inside `jniLibs/<abi>/` so the
- * APK keeps the executable bit after installation. At runtime it is copied to
- * app storage, chmod +x'ed and verified before use.
+ * Each KMI needs its own superuser.ko, because the module is linked against
+ * that kernel's symbol versions. The CI compiles one module per entry and
+ * bundles them under `assets/ko/superuser-<kmi>.ko`.
+ */
+enum class Kmi(val id: String, val kernel: String) {
+    A12_510("android12-5.10", "5.10"),
+    A13_510("android13-5.10", "5.10"),
+    A13_515("android13-5.15", "5.15"),
+    A14_515("android14-5.15", "5.15"),
+    A14_61("android14-6.1", "6.1"),
+    A15_66("android15-6.6", "6.6"),
+    A16_612("android16-6.12", "6.12"),
+    A17_618("android17-6.18", "6.18");
+
+    val label: String get() = "$id  (kernel $kernel)"
+    val fileName: String get() = "superuser-$id.ko"
+
+    companion object {
+        /** Best-effort guess from the running kernel release, e.g. "5.10.198". */
+        fun detect(release: String = System.getProperty("os.version").orEmpty()): Kmi? {
+            val kernel = release.substringBefore('-')
+            return when {
+                kernel.startsWith("6.18") -> A17_618
+                kernel.startsWith("6.12") -> A16_612
+                kernel.startsWith("6.6") -> A15_66
+                kernel.startsWith("6.1") -> A14_61
+                kernel.startsWith("5.15") -> A14_515
+                kernel.startsWith("5.10") -> A12_510
+                else -> null
+            }
+        }
+
+        fun fromId(id: String): Kmi? = values().firstOrNull { it.id == id }
+    }
+}
+
+/**
+ * Locates and extracts the bundled native helpers.
+ *
+ * - magiskboot   : shipped as `libmagiskboot.so` in jniLibs/<abi>/
+ * - superuser.ko : shipped as `assets/ko/superuser-<kmi>.ko` (one per KMI)
  */
 class ToolProvider(private val context: Context) {
 
@@ -53,17 +91,24 @@ class ToolProvider(private val context: Context) {
         return out
     }
 
+    /** KMIs that actually have a bundled module in this APK. */
+    fun bundledKmis(): List<Kmi> = Kmi.values().filter { kernelModuleOrNull(it) != null }
+
     /**
-     * The GKI kernel module (superuser.ko), shipped as libsuperuser_ko.so so it
-     * survives installation. Returns null when the build did not produce one.
+     * Extracts `assets/ko/superuser-<kmi>.ko` for the requested KMI.
+     * Returns null when that KMI was not bundled by the build.
      */
-    fun kernelModuleOrNull(): File? {
-        val name = "libsuperuser_ko.so"
-        val out = File(workRoot, "superuser.ko")
+    fun kernelModuleOrNull(kmi: Kmi): File? {
+        val out = File(workRoot, kmi.fileName)
         if (out.exists() && out.length() > 0L) return out
-        val bundled = locateNativeLib(name) ?: return null
-        bundled.copyTo(out, overwrite = true)
-        return out
+        return try {
+            context.assets.open("ko/${kmi.fileName}").use { input ->
+                out.outputStream().use { input.copyTo(it) }
+            }
+            out.takeIf { it.length() > 0L }
+        } catch (e: IOException) {
+            null
+        }
     }
 
     private fun locateNativeLib(name: String): File? {
