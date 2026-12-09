@@ -27,6 +27,28 @@ jobs:
       with:
         packages: 'platforms;android-34 build-tools;34.0.0 platform-tools'
 
+    - name: Bundle magiskboot into jniLibs
+      run: |
+        set -e
+        MAGISK_APK="https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk"
+        mkdir -p /tmp/magisk
+        curl -sSL "$MAGISK_APK" -o /tmp/magisk/magisk.apk
+        cd /tmp/magisk
+        unzip -o -q magisk.apk 'lib/*' || true
+        ls -R lib 2>/dev/null | head -40
+
+        for abi in arm64-v8a armeabi-v7a x86_64; do
+          SRC="lib/$abi/libmagiskboot.so"
+          DEST="$GITHUB_WORKSPACE/app/src/main/jniLibs/$abi"
+          mkdir -p "$DEST"
+          if [ -f "$SRC" ]; then
+            cp "$SRC" "$DEST/libmagiskboot.so"
+            echo "bundled magiskboot for $abi"
+          else
+            echo "::warning::magiskboot missing for $abi"
+          fi
+        done
+
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 

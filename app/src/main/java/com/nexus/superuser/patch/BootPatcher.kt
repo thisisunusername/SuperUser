@@ -1,0 +1,168 @@
+package com.nexus.superuser.patch
+
+import android.content.Context
+import java.io.File
+
+/** Steps reported to the UI while patching. */
+enum class PatchStep(val label: String) {
+    PREPARE("准备环境"),
+    EXTRACT_TOOL("释放内置 magiskboot"),
+    UNPACK("解包镜像"),
+    INJECT_RC("注入 init rc"),
+    INJECT_DAEMON("注入 suu 守护进程"),
+    REPACK("打包镜像"),
+    VERIFY("校验结果"),
+    DONE("完成")
+}
+
+data class PatchProgress(val step: PatchStep, val message: String = "", val fraction: Float = 0f)
+
+data class PatchResult(
+    val success: Boolean,
+    val outputImage: File? = null,
+    val message: String = "",
+    val log: List<String> = emptyList(),
+    val details: Map<String, String> = emptyMap()
+)
+
+/**
+ * End-to-end boot / init_boot patcher built on the bundled magiskboot binary.
+ *
+ * Flow: unpack -> inject init.superuser.rc -> (optionally) import it from
+ * init.rc -> inject suu daemon -> repack -> verify by unpacking again.
+ */
+class BootPatcher(private val context: Context) {
+
+    private val magisk = MagiskBoot(context)
+    private val provider = ToolProvider(context)
+
+    private val workRoot: File by lazy {
+        File(context.filesDir, "patch").apply { mkdirs() }
+    }
+
+    fun isToolAvailable(): Boolean = try {
+        provider.magiskboot().length() > 0
+    } catch (e: Exception) {
+        false
+    }
+
+    fun patch(image: File, onStep: (PatchProgress) -> Unit): PatchResult {
+        val log = mutableListOf<String>()
+        val details = mutableMapOf<String, String>()
+
+        fun step(s: PatchStep, msg: String, fraction: Float) {
+            log.add("[${s.label}] $msg")
+            onStep(PatchProgress(s, msg, fraction))
+        }
+
+        return try {
+            step(PatchStep.PREPARE, image.name, 0.02f)
+            require(image.exists() && image.length() > 0L) { "镜像文件为空或不存在" }
+
+            val work = File(workRoot, "work_${System.currentTimeMillis()}").apply { mkdirs() }
+            log.add("工作目录: ${work.absolutePath}")
+
+            step(PatchStep.EXTRACT_TOOL, "magiskboot", 0.08f)
+            magisk.binary()
+
+            val localImage = File(work, image.name)
+            image.copyTo(localImage, overwrite = true)
+
+            step(PatchStep.UNPACK, "magiskboot unpack -h ${image.name}", 0.25f)
+            val unpack = magisk.unpack(localImage, work)
+            log.add(unpack.output.trim())
+            if (!unpack.ok) {
+                return PatchResult(false, null, "解包失败: ${unpack.output.take(300)}", log, details)
+            }
+
+            val cpio = File(work, MagiskBoot.RAMDISK_CPIO)
+            if (!cpio.exists() || cpio.length() == 0L) {
+                return PatchResult(
+                    false, null,
+                    "该镜像不包含 ramdisk，无法注入（请选择 boot 或 init_boot）",
+                    log, details
+                )
+            }
+            parseDetection(unpack.output, details)
+
+            step(PatchStep.INJECT_RC, RamdiskPayload.RC_NAME, 0.45f)
+            val rc = File(work, RamdiskPayload.RC_NAME)
+            rc.writeText(RamdiskPayload.RC_CONTENT)
+            val addRc = magisk.add(work, rc, RamdiskPayload.RC_NAME, "0644")
+            log.add(addRc.output.trim())
+            if (!addRc.ok) {
+                return PatchResult(false, null, "写入 rc 失败: ${addRc.output.take(300)}", log, details)
+            }
+
+            // make sure init actually imports the new file
+            val initRc = File(work, "init.rc")
+            if (magisk.extract(work, "init.rc").ok && initRc.exists()) {
+                val text = initRc.readText()
+                if (!text.contains(RamdiskPayload.MARKER)) {
+                    initRc.writeText(text + "\n" + RamdiskPayload.INIT_RC_SNIPPET)
+                    magisk.add(work, initRc, "init.rc", "0750")
+                    log.add("已向 init.rc 追加 import 语句")
+                } else {
+                    log.add("init.rc 已包含 import 语句，跳过")
+                }
+            } else {
+                log.add("警告: 未找到 init.rc（可能是 init_boot 镜像，属正常情况）")
+            }
+
+            step(PatchStep.INJECT_DAEMON, "suu", 0.62f)
+            val daemon = provider.suuOrNull()
+            if (daemon == null) {
+                log.add("未内置 suu 守护进程，rc 已就绪，稍后可由模块提供二进制")
+                details["daemon"] = "external"
+            } else {
+                val addDaemon = magisk.add(work, daemon, "suu", "0755")
+                log.add(addDaemon.output.trim())
+                details["daemon"] = "bundled"
+                if (!addDaemon.ok) {
+                    return PatchResult(false, null, "写入守护进程失败: ${addDaemon.output.take(300)}", log, details)
+                }
+            }
+
+            step(PatchStep.REPACK, "", 0.78f)
+            val outName = "patched_${image.name}"
+            val pack = magisk.pack(work, outName)
+            log.add(pack.output.trim())
+            if (!pack.ok) {
+                return PatchResult(false, null, "打包失败: ${pack.output.take(300)}", log, details)
+            }
+
+            val out = File(work, outName)
+            if (!out.exists() || out.length() == 0L) {
+                return PatchResult(false, null, "打包未生成输出文件", log, details)
+            }
+
+            step(PatchStep.VERIFY, "重新解包校验", 0.9f)
+            val report = Verifier(context).verify(out)
+            log.addAll(report.messages)
+            details.putAll(report.details)
+            if (!report.ok) {
+                return PatchResult(false, out, "校验失败: ${report.reason}", log, details)
+            }
+
+            val finalFile = File(context.getExternalFilesDir(null) ?: context.filesDir, outName)
+            out.copyTo(finalFile, overwrite = true)
+
+            step(PatchStep.DONE, finalFile.absolutePath, 1f)
+            return PatchResult(true, finalFile, "修补并校验成功", log, details)
+        } catch (e: Exception) {
+            log.add("异常: ${e.message}")
+            return PatchResult(false, null, e.message ?: "未知错误", log, details)
+        }
+    }
+
+    private fun parseDetection(output: String, into: MutableMap<String, String>) {
+        output.lineSequence().forEach { line ->
+            val t = line.trim()
+            when {
+                t.startsWith("CMDLINE") -> into["cmdline"] = t.removePrefix("CMDLINE").trim()
+                t.startsWith("KERNEL_FMT") -> into["kernel"] = t.removePrefix("KERNEL_FMT").trim()
+                t.startsWith("RAMDISK_FMT") -> into["ramdisk"] = t.removePrefix("RAMDISK_FMT").trim()
+            }
+        }
+    }
+}
