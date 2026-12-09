@@ -18,7 +18,7 @@ class Verifier(private val context: Context) {
 
     private val magisk = MagiskBoot(context)
 
-    fun verify(patched: File): Report {
+    fun verify(patched: File, mode: PatchMode): Report {
         val messages = mutableListOf<String>()
         val details = mutableMapOf<String, String>()
 
@@ -78,6 +78,23 @@ class Verifier(private val context: Context) {
         } else {
             messages.add("未内置 suu 守护进程（稍后可由模块提供）")
             details["daemon"] = "external"
+        }
+
+        if (mode == PatchMode.KERNEL) {
+            val koPath = "${RamdiskPayload.KO_RAMDISK_DIR}/${RamdiskPayload.KO_NAME}"
+            if (!list.contains(RamdiskPayload.KO_NAME)) {
+                return Report(false, "内核模式缺少 $koPath", messages, details)
+            }
+            if (!rc.contains("insmod")) {
+                return Report(false, "rc 中缺少 insmod 语句", messages, details)
+            }
+            messages.add("已确认内核模块 $koPath 与 insmod 语句")
+            details["mode"] = "kernel"
+        } else {
+            if (rc.contains("insmod")) {
+                messages.add("提示: 用户空间模式仍包含 insmod（可能重复修补）")
+            }
+            details["mode"] = "userspace"
         }
 
         return Report(true, "", messages, details)

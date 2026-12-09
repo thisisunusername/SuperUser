@@ -5,11 +5,13 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Button
 import android.widget.ProgressBar
+import android.widget.RadioButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.nexus.superuser.patch.BootPatcher
+import com.nexus.superuser.patch.PatchMode
 import com.nexus.superuser.patch.PatchProgress
 import com.nexus.superuser.patch.PatchResult
 import java.io.File
@@ -81,10 +83,11 @@ class MainActivity : AppCompatActivity() {
         pickButton.isEnabled = false
         progress.visibility = ProgressBar.VISIBLE
         logText.text = ""
-        statusText.text = "开始修补: ${image.name}"
+        val mode = selectedMode()
+        statusText.text = "开始修补: ${image.name}\n模式: ${mode.label}"
 
         worker.execute {
-            val result = BootPatcher(this).patch(image) { p: PatchProgress ->
+            val result = BootPatcher(this).patch(image, mode) { p: PatchProgress ->
                 runOnUiThread {
                     progress.progress = (p.fraction * 100).toInt()
                     statusText.text = "${p.step.label}\n${p.message}"
@@ -93,6 +96,10 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { showResult(result) }
         }
     }
+
+    private fun selectedMode(): PatchMode =
+        if (findViewById<RadioButton>(R.id.modeKernel).isChecked) PatchMode.KERNEL
+        else PatchMode.USERSPACE
 
     private fun showResult(r: PatchResult) {
         pickButton.isEnabled = true
