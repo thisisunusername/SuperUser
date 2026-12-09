@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colorful backdrop: diagonal rainbow stripes (no aapt gradients, maximum
+     compatibility with older AAPT2 versions). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path android:fillColor="#FF7A00FF" android:pathData="M0,0h108v108h-108z" />
+
+    <path android:fillColor="#FF0AC8FF" android:pathData="M0,0 L108,108 L108,74 L34,0 Z" />
+    <path android:fillColor="#FF00FF9C" android:pathData="M0,0 L108,108 L108,88 L20,0 Z" />
+    <path android:fillColor="#FFFFE018" android:pathData="M0,26 L82,108 L62,108 L0,46 Z" />
+    <path android:fillColor="#FFFF8A00" android:pathData="M0,52 L56,108 L36,108 L0,72 Z" />
+    <path android:fillColor="#FFFF2D95" android:pathData="M0,78 L30,108 L0,108 Z" />
+
+</vector>
