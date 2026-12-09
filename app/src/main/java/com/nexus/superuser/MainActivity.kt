@@ -9,7 +9,6 @@ import java.io.File
 import kotlin.system.exitProcess
 
 class MainActivity : AppCompatActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         

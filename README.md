@@ -97,7 +97,19 @@ APK 路径:
    fastboot reboot
    ```
 
-## Ramdisk 修改说明
+## Ramdisk 修改（内置功能）
+
+应用内置 ramdisk 修补功能，支持 boot 镜像修补。首先从手机设备获取 ramdisk 修补工具（如 Magisk 编译的 magiskboot 等），放置到应用工作目录内的 tools 文件夹。
+
+### 默认工具文件名（可由应用或外部脚本重命名）
+
+- magiskboot（或 magiskboot-X.XX）
+- unpack_boot_img
+- pack_boot_img  
+- backup_ramdisk
+- inject
+
+### Ramdisk 修改说明
 
 模块在安装时会自动创建 `/dev/socket/suu` socket 支持。如需手动修改 ramdisk：
 
