@@ -1,4 +1,4 @@
-package com.nexus.superuser.allowlist
+package com.zyn.superusermanager.allowlist
 
 import android.content.Context
 import java.io.File

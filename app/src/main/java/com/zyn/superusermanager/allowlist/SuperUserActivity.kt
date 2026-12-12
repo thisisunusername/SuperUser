@@ -1,4 +1,4 @@
-package com.nexus.superuser.allowlist
+package com.zyn.superusermanager.allowlist
 
 import android.os.Bundle
 import android.widget.TextView
@@ -7,7 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.nexus.superuser.R
+import com.zyn.superusermanager.R
 
 /**
  * SuperUser (授权管理) screen.
