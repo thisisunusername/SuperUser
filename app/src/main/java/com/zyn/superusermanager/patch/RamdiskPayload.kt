@@ -1,4 +1,4 @@
-package com.nexus.superuser.patch
+package com.zyn.superusermanager.patch
 
 /** Which backend gets embedded into the patched ramdisk. */
 enum class PatchMode(val label: String, val description: String) {

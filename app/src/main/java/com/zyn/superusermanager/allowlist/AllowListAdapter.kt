@@ -1,4 +1,4 @@
-package com.nexus.superuser.allowlist
+package com.zyn.superusermanager.allowlist
 
 import android.view.LayoutInflater
 import android.view.View
@@ -6,7 +6,7 @@ import android.view.ViewGroup
 import android.widget.Switch
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import com.nexus.superuser.R
+import com.zyn.superusermanager.R
 
 /**
  * RecyclerView adapter for the allowlist. Item clicks are ignored when the

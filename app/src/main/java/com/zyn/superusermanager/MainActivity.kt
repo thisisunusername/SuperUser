@@ -1,4 +1,4 @@
-package com.nexus.superuser
+package com.zyn.superusermanager
 
 import android.content.Intent
 import android.net.Uri
@@ -14,11 +14,11 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import com.nexus.superuser.patch.BootPatcher
-import com.nexus.superuser.patch.Kmi
-import com.nexus.superuser.patch.PatchMode
-import com.nexus.superuser.patch.PatchProgress
-import com.nexus.superuser.patch.PatchResult
+import com.zyn.superusermanager.patch.BootPatcher
+import com.zyn.superusermanager.patch.Kmi
+import com.zyn.superusermanager.patch.PatchMode
+import com.zyn.superusermanager.patch.PatchProgress
+import com.zyn.superusermanager.patch.PatchResult
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -59,7 +59,7 @@ class MainActivity : AppCompatActivity() {
         setupKmiSpinner()
 
         findViewById<Button>(R.id.superuserButton).setOnClickListener {
-            startActivity(Intent(this, com.nexus.superuser.allowlist.SuperUserActivity::class.java))
+            startActivity(Intent(this, com.zyn.superusermanager.allowlist.SuperUserActivity::class.java))
         }
 
         pickButton.setOnClickListener {

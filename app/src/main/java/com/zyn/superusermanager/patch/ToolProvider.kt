@@ -1,4 +1,4 @@
-package com.nexus.superuser.patch
+package com.zyn.superusermanager.patch
 
 import android.content.Context
 import java.io.File
