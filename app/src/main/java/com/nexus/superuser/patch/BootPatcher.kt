@@ -99,10 +99,27 @@ class BootPatcher(private val context: Context) {
             }
             parseDetection(unpack.output, details)
 
-            // 1. rc file
-            step(PatchStep.INJECT_RC, RamdiskPayload.RC_NAME, 0.4f)
+            // 1. pick where the kernel module will live (kernel mode only)
+            var koTargetDir: String? = null
+            var koInsmodPath = RamdiskPayload.KO_INSMOD_PATH
+            if (mode == PatchMode.KERNEL) {
+                koTargetDir = pickKernelModuleDir(work, log)
+                if (koTargetDir == null) {
+                    return PatchResult(
+                        false, null,
+                        "ramdisk 中找不到可用目录（/sbin、/debug_ramdisk、/lib/modules）",
+                        log, details
+                    )
+                }
+                koInsmodPath = "/$koTargetDir/${RamdiskPayload.KO_NAME}"
+                details["ko_path"] = koInsmodPath
+                log.add("内核模块目标路径: $koInsmodPath")
+            }
+
+            // 2. rc file (references the resolved module path)
+            step(PatchStep.INJECT_RC, "${RamdiskPayload.RC_NAME} → $koInsmodPath", 0.4f)
             val rc = File(work, RamdiskPayload.RC_NAME)
-            rc.writeText(RamdiskPayload.rcContent(mode))
+            rc.writeText(RamdiskPayload.rcContent(mode, koInsmodPath))
             val addRc = magisk.add(work, rc, RamdiskPayload.RC_NAME, "0644")
             log.add(addRc.output.trim())
             if (!addRc.ok) {
@@ -160,11 +177,9 @@ class BootPatcher(private val context: Context) {
                         log, details
                     )
                 }
-                magisk.cpio(work, "mkdir", RamdiskPayload.KO_RAMDISK_DIR, "0755")
-                val r = magisk.add(
-                    work, ko,
-                    "${RamdiskPayload.KO_RAMDISK_DIR}/${RamdiskPayload.KO_NAME}", "0644"
-                )
+                magisk.cpio(work, "mkdir", koTargetDir, "0755")
+                val target = "$koTargetDir/${RamdiskPayload.KO_NAME}"
+                val r = magisk.add(work, ko, target, "0644")
                 log.add(r.output.trim())
                 details["ko_size"] = ko.length().toString()
                 if (!r.ok) {
@@ -188,7 +203,7 @@ class BootPatcher(private val context: Context) {
 
             // 6. verify
             step(PatchStep.VERIFY, "重新解包校验", 0.9f)
-            val report = Verifier(context).verify(out, mode, kmi)
+            val report = Verifier(context).verify(out, mode, kmi, koInsmodPath)
             log.addAll(report.messages)
             details.putAll(report.details)
             if (!report.ok) {
@@ -204,6 +219,31 @@ class BootPatcher(private val context: Context) {
             log.add("异常: ${e.message}")
             return PatchResult(false, null, e.message ?: "未知错误", log, details)
         }
+    }
+
+    /**
+     * Chooses where superuser.ko should live inside the ramdisk.
+     *
+     * Preference order: /sbin (default), then /debug_ramdisk,
+     * /first_stage_ramdisk/sbin and finally lib/modules. An existing directory
+     * wins; when none exists we fall back to /sbin because init will create it.
+     */
+    private fun pickKernelModuleDir(work: File, log: MutableList<String>): String? {
+        val listing = magisk.list(work).output
+        val entries = listing.lineSequence()
+            .map { it.trim().removeSuffix("/") }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+        for (dir in RamdiskPayload.KO_SEARCH_DIRS) {
+            val normalized = dir.trimStart('/')
+            val present = entries.any { it == normalized || it.startsWith("$normalized/") }
+            log.add("探测 $dir: ${if (present) "存在" else "不存在"}")
+            if (present) return normalized
+        }
+
+        log.add("未探测到任何已知目录，回退到 sbin")
+        return "sbin"
     }
 
     private fun parseDetection(output: String, into: MutableMap<String, String>) {

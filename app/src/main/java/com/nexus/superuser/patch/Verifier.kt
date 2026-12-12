@@ -18,7 +18,7 @@ class Verifier(private val context: Context) {
 
     private val magisk = MagiskBoot(context)
 
-    fun verify(patched: File, mode: PatchMode, kmi: Kmi? = null): Report {
+    fun verify(patched: File, mode: PatchMode, kmi: Kmi? = null, koPath: String? = null): Report {
         val messages = mutableListOf<String>()
         val details = mutableMapOf<String, String>()
 
@@ -81,14 +81,18 @@ class Verifier(private val context: Context) {
         }
 
         if (mode == PatchMode.KERNEL) {
-            val koPath = "${RamdiskPayload.KO_RAMDISK_DIR}/${RamdiskPayload.KO_NAME}"
+            val koTarget = koPath ?: RamdiskPayload.KO_INSMOD_PATH
             if (!list.contains(RamdiskPayload.KO_NAME)) {
-                return Report(false, "内核模式缺少 $koPath", messages, details)
+                return Report(false, "内核模式缺少 $koTarget", messages, details)
             }
             if (!rc.contains("insmod")) {
                 return Report(false, "rc 中缺少 insmod 语句", messages, details)
             }
-            messages.add("已确认内核模块 $koPath 与 insmod 语句")
+            if (!rc.contains(koTarget)) {
+                messages.add("提示: rc 中 insmod 路径与预期 $koTarget 不一致")
+            }
+            messages.add("已确认内核模块 $koTarget 与 insmod 语句")
+            details["ko_path"] = koTarget
             details["mode"] = "kernel"
             details["kmi"] = (kmi ?: Kmi.detect())?.id ?: "unknown"
         } else {
