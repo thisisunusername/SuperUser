@@ -58,21 +58,21 @@ class BootPatcher(private val context: Context) {
     fun bundledKmis(): List<Kmi> = provider.bundledKmis()
 
     /** Options chosen in the UI before starting a patch. */
-data class PatchOptions(
-    val mode: PatchMode = PatchMode.USERSPACE,
-    val kmi: Kmi? = null,
-    val suuPath: BinaryPath = BinaryPath.SBIN,
-    val koPath: ModulePath = ModulePath.SBIN
-)
+    data class PatchOptions(
+        val mode: PatchMode = PatchMode.USERSPACE,
+        val kmi: Kmi? = null,
+        val suuPath: BinaryPath = BinaryPath.SBIN,
+        val koPath: ModulePath = ModulePath.SBIN
+    )
 
-fun patch(
+    fun patch(
         image: File,
         mode: PatchMode,
         kmi: Kmi?,
         onStep: (PatchProgress) -> Unit
     ): PatchResult = patch(image, PatchOptions(mode, kmi), onStep)
 
-fun patch(
+    fun patch(
         image: File,
         options: PatchOptions,
         onStep: (PatchProgress) -> Unit

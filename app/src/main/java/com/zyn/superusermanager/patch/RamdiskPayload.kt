@@ -82,6 +82,11 @@ object RamdiskPayload {
             """.trimIndent()
         } else ""
 
+        // A daemon living on /data can only be started once /data is mounted, which
+        // is guaranteed by waiting for boot_completed. Ramdisk-resident daemons
+        // use the same trigger for simplicity and to avoid ordering issues.
+        val startTrigger = "on property:sys.boot_completed=1"
+
         return """
             # SuperUser - generated at patch time, do not edit
             $modeLine
@@ -98,7 +103,7 @@ object RamdiskPayload {
                 disabled
                 oneshot
 
-            on property:sys.boot_completed=1
+            $startTrigger
                 start suu_daemon
         """.trimIndent() + "\n"
     }
