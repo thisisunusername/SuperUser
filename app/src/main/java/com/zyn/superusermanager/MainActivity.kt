@@ -27,7 +27,7 @@ import com.zyn.superusermanager.patch.BootPatcher
 import com.zyn.superusermanager.patch.Kmi
 import com.zyn.superusermanager.patch.ModulePath
 import com.zyn.superusermanager.patch.PatchMode
-import com.zyn.superusermanager.patch.PatchOptions
+import com.zyn.superusermanager.patch.BootPatcher.PatchOptions
 import com.zyn.superusermanager.patch.PatchProgress
 import com.zyn.superusermanager.patch.PatchResult
 import java.io.File
