@@ -143,19 +143,25 @@ class SecurityState {
         ).firstOrNull { File(it).exists() }
 
         /*
-         * The AVB version is reported on several property names depending on
-         * the bootloader. AVB 2.0 reports "2.0" and is the only version in
-         * practical use; 1.0 was an early prototype and never shipped widely.
-         * Never treat a version number as "disabled" - that was a bug.
+         * Two different version numbers exist and they are easy to confuse:
+         *
+         *   ro.boot.vbmeta.avb_version  - the vbmeta *structure* version.
+         *                                 Almost always "1.0" on every device.
+         *   ro.boot.avb_version         - the actual AVB implementation
+         *                                 version (1.2, 2.0, ...).
+         *
+         * The implementation version is the interesting one, so it is read
+         * first. Never treat any version number as "disabled" - an early
+         * revision of this code did that and mislabelled every device.
          */
-        val ver = props["ro.boot.vbmeta.avb_version"]
+        val implVer = props["ro.boot.avb_version"]
+        val structVer = props["ro.boot.vbmeta.avb_version"]
             ?: props["ro.boot.vbmeta.version"]
-            ?: props["ro.boot.avb_version"]
             ?: props["ro.boot.vbmeta.version_major"]?.let { major ->
                 props["ro.boot.vbmeta.version_minor"]?.let { "$major.$it" } ?: major
             }
 
-        val hasAvb = vbmeta != null || ver != null ||
+        val hasAvb = vbmeta != null || implVer != null || structVer != null ||
             props.containsKey("ro.boot.vbmeta.digest") ||
             props.containsKey("ro.boot.vbmeta.device_state")
 
@@ -168,9 +174,10 @@ class SecurityState {
             disabled -> Check("AVB", "已禁用", Level.OK, "可自由修改 boot")
             hasAvb -> {
                 val extra = listOfNotNull(
-                    ver?.let { "版本 $it" },
+                    implVer?.let { "AVB $it" },
                     props["ro.boot.vbmeta.device_state"]?.let { "state=$it" },
-                    props["ro.boot.vbmeta.hash_alg"]?.let { "算法 $it" }
+                    props["ro.boot.vbmeta.hash_alg"]?.let { "算法 $it" },
+                    structVer?.takeIf { it != implVer }?.let { "vbmeta $it" }
                 ).joinToString("，")
                 Check(
                     "AVB（Android Verified Boot）",
@@ -220,17 +227,29 @@ class SecurityState {
     }
 
     private fun bootloader(props: Map<String, String>, cmdline: String): Check {
-        // ro.boot.flash.locked / ro.boot.verifiedbootstate are the canonical flags
+        /*
+         * The authoritative source is ro.boot.vbmeta.device_state ("locked" /
+         * "unlocked"), which reflects the current vbmeta state. ro.boot.flash
+         * .locked is the bootloader's own flag and may be absent on some OEMs.
+         */
+        val vbDeviceState = props["ro.boot.vbmeta.device_state"]
         val locked = props["ro.boot.flash.locked"]
         val vbState = props["ro.boot.verifiedbootstate"]
         val secureBoot = props["ro.boot.secureboot"]
-        val userNotAllowed = props["sys.oem_unlock_allowed"]
+        val oemAllowed = props["sys.oem_unlock_allowed"]
 
         return when {
+            vbDeviceState == "unlocked" -> Check(
+                "Bootloader", "已解锁（vbmeta=unlocked）", Level.OK
+            )
+            vbDeviceState == "locked" -> Check(
+                "Bootloader", "已锁（vbmeta=locked）", Level.WARN,
+                "锁定状态下刷入修改过的 boot 会校验失败，需要先解锁并有可用的 vbmeta 处理方案"
+            )
             locked == "0" -> Check("Bootloader", "已解锁（flash.locked=0）", Level.OK)
             locked == "1" -> Check(
                 "Bootloader", "已锁（flash.locked=1）", Level.WARN,
-                "锁定状态下修改 boot 会触发验证失败，先解锁"
+                "先解锁 bootloader 再刷入"
             )
             vbState == "orange" -> Check(
                 "Bootloader", "已解锁（verifiedbootstate=orange）", Level.OK
@@ -238,8 +257,7 @@ class SecurityState {
             vbState == "green" -> Check(
                 "Bootloader", "已锁（green）", Level.WARN, "先解锁 bootloader 再刷入"
             )
-            // OEM unlock switch state is a useful hint when the above are absent
-            userNotAllowed == "0" -> Check(
+            oemAllowed == "0" -> Check(
                 "Bootloader", "OEM 解锁已允许，实际锁状态未知", Level.UNKNOWN,
                 "到开发者选项确认「OEM 解锁」与 fastboot 状态"
             )
@@ -301,12 +319,21 @@ class SecurityState {
     /** All security-relevant props, for the log pane. */
     fun relevantPropDump(): String {
         val keys = listOf(
+            // AVB implementation vs vbmeta structure version
+            "ro.boot.avb_version",
+            "ro.boot.vbmeta.avb_version",
+            "ro.boot.vbmeta.device_state",
+            "ro.boot.vbmeta.hash_alg",
+            "ro.boot.vbmeta.size",
+            "ro.boot.vbmeta.invalidate_on_error",
+            // lock / verity state
             "ro.boot.verifiedbootstate",
             "ro.boot.flash.locked",
             "ro.boot.veritymode",
-            "ro.boot.vbmeta.avb_version",
-            "ro.boot.vbmeta.device_state",
             "ro.boot.veritymode.managed",
+            "ro.boot.secureboot",
+            "sys.oem_unlock_allowed",
+            // selinux / crypto
             "ro.boot.selinux",
             "ro.build.selinux",
             "ro.crypto.state"
