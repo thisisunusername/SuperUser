@@ -97,19 +97,17 @@ jobs:
         make -j"$(nproc)" olddefconfig
         make -j"$(nproc)" modules_prepare
 
-        # Newer kernels (6.6+) need a real Module.symvers for modpost, while
-        # 5.x can build modpost against an empty one. Build vmlinux first when
-        # possible; fall back to an empty symvers table for the 5.x trees.
+        # Newer kernels (6.6+) need a real Module.symvers so modpost can
+        # resolve symbols; 5.x works with an empty table. Build the kernel
+        # once when possible, otherwise fall back to an empty symvers file.
+        # NOTE: do NOT export KBUILD_EXTRA_SYMBOLS pointing at the tree's own
+        # Module.symvers - that makes modpost report "'x' exported twice".
         if ! make -j"$(nproc)" vmlinux modules; then
-          echo "full kernel build failed, falling back to empty Module.symvers"
+          echo "full kernel build failed, using empty Module.symvers"
           : > Module.symvers
         fi
-
         test -f Module.symvers || : > Module.symvers
-        wc -l Module.symvers || true
 
-        # modpost on some trees requires KBUILD_EXTRA_SYMBOLS
-        export KBUILD_EXTRA_SYMBOLS="$PWD/Module.symvers"
         make -j"$(nproc)" M="$MODDIR" modules
         find "$MODDIR" -name '*.ko' -exec ls -lh {} \;
 
