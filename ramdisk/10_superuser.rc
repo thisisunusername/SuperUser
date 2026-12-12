@@ -3,6 +3,7 @@ service suu_d /system/bin/suu
     class main
     disabled
     oneshot
+    seclabel u:r:su:s0
 
 # SuperUser socket
 socket suu stream 660 root shell

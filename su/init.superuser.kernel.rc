@@ -1,8 +1,8 @@
 # SuperUser kernel backend init script.
 #
-# Unlike KernelSU this does NOT patch the kernel image and does NOT reserve a
-# magic syscall. Stock init is kept; this rc only loads the module from the
-# ramdisk (/sbin) and starts the daemon owning /dev/socket/suu.
+ Unlike KernelSU this does NOT patch the kernel image and does NOT reserve a
+ magic syscall. Stock init is kept; this rc only loads the module from the
+ ramdisk (/sbin) and starts the daemon owning /dev/socket/suu with proper SELinux context.
 
 on early-init
     mkdir /dev/socket 0755 root shell
@@ -19,6 +19,7 @@ service suu_daemon /system/bin/suu --daemonize
     user root
     group root shell
     socket suu stream 0660 root shell
+    seclabel u:r:su:s0
     disabled
     oneshot
 

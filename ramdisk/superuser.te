@@ -1,0 +1,39 @@
+# SuperUser SELinux Policy
+# This file will be converted to binary and injected into the ramdisk
+# It defines the sue domain and grants necessary permissions
+
+type su, domain;
+type su_exec, exec_type;
+typeattribute su mlstransitory;
+
+# Allow su process
+allow su self:file { open read write getattr lock create unlink rename execute };
+allow su self:dir { read write getattr add_name search remove_name };
+allow su self:socket { create read write getattr connect bind listen };
+
+# Allow su to access /dev/socket/suu
+allow su su_socket:sock_file rw_file_perms;
+allow su su_socket:unix_stream_socket connectto;
+
+# Allow su to execute suu daemon
+allow su su_exec:file { read open execute };
+
+# Allow su to access allowlist file
+allow su allowlist_file:file rw_file_perms;
+
+# Allow su to access system binaries and devices
+allow su system_file:dir { search read getattr };
+allow su device:chr_file rw_file_perms;
+allow su device:blk_file rw_file_perms;
+
+# Allow su to read/write to /proc/self/fd
+allow su proc:file read;
+allow su self:lnk_file { read getattr };
+
+# Allow su to set UID/GID and capabilities
+allow su self:capability { setuid setgid };
+allow su self:setuid;
+allow su self:setgid;
+
+# Allow su to manage all processes (optional, for advanced use)
+# allow su domain:process { ptrace signal getattr setexec setfscreate };

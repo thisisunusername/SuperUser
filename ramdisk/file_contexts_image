@@ -1,0 +1,10 @@
+# SuperUser SELinux file contexts for ramdisk
+# These are used by Android's context manager to restore proper security labels
+
+/dev/socket/suu u:object_r:su_socket:s0
+/data/adb/superuser_allowlist.txt u:object_r:allowlist_file:s0
+/system/bin/suu u:object_r:su_exec:s0
+/superuser.te u:object_r:system_file:s0
+/install-selinux-policy.sh u:object_r:system_file:s0
+/sbin/superuser.ko u:object_r:system_lib_module:s0
+/lib/modules/superuser.ko u:object_r:system_lib_module:s0
