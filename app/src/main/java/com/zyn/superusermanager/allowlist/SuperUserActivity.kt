@@ -39,8 +39,6 @@ class SuperUserActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_superuser)
-        supportActionBar?.title = "超级用户"
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
         store = AllowListStore()
         rootState = RootState(this)
