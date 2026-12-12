@@ -180,7 +180,7 @@ class BootPatcher(private val context: Context) {
                         log, details
                     )
                 }
-                magisk.cpio(work, "mkdir", koTargetDir, "0755")
+                magisk.cpio(work, "mkdir", koTargetDir!!, "0755")
                 val target = "$koTargetDir/${RamdiskPayload.KO_NAME}"
                 val r = magisk.add(work, ko, target, "0644")
                 log.add(r.output.trim())

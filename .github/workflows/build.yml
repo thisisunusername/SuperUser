@@ -221,6 +221,7 @@ jobs:
 
     - name: Download reused modules
       uses: actions/download-artifact@v4
+      if: needs.reuse.outputs.any == 'true'
       continue-on-error: true
       with:
         name: ko-cached
