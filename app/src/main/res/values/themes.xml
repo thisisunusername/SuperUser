@@ -1,17 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="colorPrimary">#FF1565C0</item>
         <item name="colorPrimaryDark">#FF0D47A1</item>
         <item name="colorAccent">#FF7A00FF</item>
-    </style>
-
-    <!-- Small caption above a control group -->
-    <style name="SectionLabel">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">14dp</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:textColor">#FF506070</item>
     </style>
 </resources>

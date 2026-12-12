@@ -14,20 +14,19 @@
             android:id="@+id/statusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textSize="15sp"
             android:lineSpacingExtra="3dp"
-            android:textColor="#FF102030" />
+            android:textColor="#FF102030"
+            android:textSize="15sp" />
 
-        <!-- Security banner: AVB / dm-verity / bootloader -->
         <TextView
             android:id="@+id/securityBanner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:background="#22FF9800"
+            android:lineSpacingExtra="2dp"
             android:padding="10dp"
             android:textSize="12sp"
-            android:lineSpacingExtra="2dp"
             android:visibility="gone" />
 
         <Button
@@ -38,8 +37,12 @@
             android:text="@string/superuser_entry" />
 
         <TextView
-            style="@style.SectionLabel"
-            android:text="@string/section_mode" />
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/section_mode"
+            android:textColor="#FF506070"
+            android:textSize="13sp" />
 
         <RadioGroup
             android:id="@+id/modeGroup"
@@ -62,8 +65,12 @@
         </RadioGroup>
 
         <TextView
-            style="@style.SectionLabel"
-            android:text="@string/section_kmi" />
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/section_kmi"
+            android:textColor="#FF506070"
+            android:textSize="13sp" />
 
         <Spinner
             android:id="@+id/kmiSpinner"
@@ -71,8 +78,12 @@
             android:layout_height="wrap_content" />
 
         <TextView
-            style="@style.SectionLabel"
-            android:text="@string/section_suu_path" />
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/section_suu_path"
+            android:textColor="#FF506070"
+            android:textSize="13sp" />
 
         <Spinner
             android:id="@+id/suuPathSpinner"
@@ -80,8 +91,12 @@
             android:layout_height="wrap_content" />
 
         <TextView
-            style="@style.SectionLabel"
-            android:text="@string/section_ko_path" />
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/section_ko_path"
+            android:textColor="#FF506070"
+            android:textSize="13sp" />
 
         <Spinner
             android:id="@+id/koPathSpinner"
@@ -89,8 +104,12 @@
             android:layout_height="wrap_content" />
 
         <TextView
-            style="@style.SectionLabel"
-            android:text="@string/section_partition" />
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/section_partition"
+            android:textColor="#FF506070"
+            android:textSize="13sp" />
 
         <Spinner
             android:id="@+id/partitionSpinner"
@@ -112,8 +131,12 @@
             android:text="@string/auto_patch" />
 
         <TextView
-            style="@style/SectionLabel"
-            android:text="@string/section_flash_target" />
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/section_flash_target"
+            android:textColor="#FF506070"
+            android:textSize="13sp" />
 
         <EditText
             android:id="@+id/flashTarget"
@@ -152,9 +175,9 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:fontFamily="monospace"
-            android:textSize="11sp"
             android:textColor="#FF405060"
-            android:textIsSelectable="true" />
+            android:textIsSelectable="true"
+            android:textSize="11sp" />
 
     </LinearLayout>
 </ScrollView>
