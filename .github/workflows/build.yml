@@ -6,51 +6,123 @@ on:
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: "强制重新编译全部内核模块（忽略缓存）"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 env:
-  # Kernel tree mirror that is reachable from everywhere (Google's
-  # googlesource.com is blocked on some networks).
+  # Reachable mirror of android/kernel/common (googlesource.com is blocked
+  # on some networks).
   GKI_MIRROR: https://github.com/aosp-mirror/kernel_common.git
+  # Set to true from the manual dispatch input to bypass the ko cache.
+  FORCE_REBUILD: ${{ inputs.force_rebuild || 'false' }}
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Compile superuser.ko once per supported KMI.
+  # 1. Collect kernel modules from the newest existing release (cache).
   #
-  # Each matrix entry maps an Android release to its GKI branch; the branch
-  # name on aosp-mirror/kernel_common is simply "androidXX-Y.ZZ".
+  # Compiling 8 GKI trees takes 40-50 minutes, so previously built modules are
+  # reused: whatever is already published is downloaded, and only the missing
+  # KMIs are compiled in the next job.
+  # ---------------------------------------------------------------------------
+  reuse:
+    runs-on: ubuntu-latest
+    outputs:
+      missing: ${{ steps.plan.outputs.missing }}
+      any: ${{ steps.plan.outputs.any }}
+    steps:
+    - name: Download previous release modules
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        set -e
+        mkdir -p ko
+        if [ "$FORCE_REBUILD" = "true" ]; then
+          echo "force rebuild requested, ignoring cache"
+          exit 0
+        fi
+        PREV=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName' || true)
+        if [ -z "$PREV" ]; then
+          echo "no previous release, nothing to reuse"
+          exit 0
+        fi
+        echo "reusing modules from $PREV"
+        gh release download "$PREV" --repo "$GITHUB_REPOSITORY" \
+          --pattern 'superuser-*.ko' --dir ko --clobber || true
+        ls -lh ko || true
+
+    - name: Plan which KMIs still need a build
+      id: plan
+      run: |
+        set -e
+        ALL="android12-5.10 android13-5.10 android13-5.15 android14-5.15 android14-6.1 android15-6.6 android16-6.12 android17-6.18"
+        MISSING=""
+        COUNT=0
+        for k in $ALL; do
+          if [ -s "ko/superuser-$k.ko" ]; then
+            COUNT=$((COUNT + 1))
+          fi
+        done
+
+        # Only trust the cache once a release contains the COMPLETE set.
+        # Partial releases (like build-18 which only had one module) would
+        # otherwise be silently reused and leave the APK incomplete.
+        if [ "$COUNT" -ne 8 ]; then
+          echo "cached modules=$COUNT/8 -> ignoring cache, rebuilding everything"
+          MISSING="$ALL"
+        else
+          for k in $ALL; do
+            echo "reuse $k ($(stat -c%s "ko/superuser-$k.ko") bytes)"
+          done
+        fi
+
+        MISSING=$(echo "$MISSING" | xargs || true)
+        echo "missing=$MISSING" >> "$GITHUB_OUTPUT"
+        echo "any=$([ -n "$MISSING" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+    - name: Upload reused modules
+      if: steps.plan.outputs.any == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ko-cached
+        path: ko/*.ko
+        if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # 2. Compile only the KMIs that are not cached yet.
   # ---------------------------------------------------------------------------
   kernel-module:
+    needs: reuse
+    if: needs.reuse.outputs.any == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - kmi: android12-5.10
-            branch: android12-5.10
-          - kmi: android13-5.10
-            branch: android13-5.10
-          - kmi: android13-5.15
-            branch: android13-5.15
-          - kmi: android14-5.15
-            branch: android14-5.15
-          - kmi: android14-6.1
-            branch: android14-6.1
-          - kmi: android15-6.6
-            branch: android15-6.6
-          - kmi: android16-6.12
-            branch: android16-6.12
-          - kmi: android17-6.18
-            branch: android17-6.18
-
+        # Padded with a dummy that is skipped by `if` below when unused, so the
+        # matrix list never ends up empty or malformed.
+        kmi: [ "android12-5.10", "android13-5.10", "android13-5.15", "android14-5.15", "android14-6.1", "android15-6.6", "android16-6.12", "android17-6.18" ]
     steps:
+    - name: Check cache for ${{ matrix.kmi }}
+      id: cache
+      run: |
+        MISSING=" ${{ needs.reuse.outputs.missing }} "
+        case "$MISSING" in
+          *" ${{ matrix.kmi }} "*) echo "need=true"  >> "$GITHUB_OUTPUT" ;;
+          *)                       echo "need=false" >> "$GITHUB_OUTPUT" ;;
+        esac
+
     - name: Checkout code
+      if: steps.cache.outputs.need == 'true'
       uses: actions/checkout@v4
 
     - name: Install build dependencies
+      if: steps.cache.outputs.need == 'true'
       run: |
         sudo apt-get update -qq
         sudo apt-get install -y -qq bc bison flex libelf-dev libssl-dev \
@@ -58,6 +130,7 @@ jobs:
         sudo apt-get install -y -qq gcc-aarch64-linux-gnu
 
     - name: Fetch GKI kernel tree (${{ matrix.kmi }})
+      if: steps.cache.outputs.need == 'true'
       run: |
         set -e
         git config --global http.postBuffer 524288000
@@ -66,9 +139,7 @@ jobs:
         for i in 1 2 3; do
           rm -rf common
           if git clone --depth 1 --single-branch --no-tags \
-               -b "${{ matrix.branch }}" \
-               "$GKI_MIRROR" common; then
-            echo "cloned ${{ matrix.branch }}"
+               -b "${{ matrix.kmi }}" "$GKI_MIRROR" common; then
             break
           fi
           echo "clone attempt $i failed, retrying"
@@ -77,9 +148,9 @@ jobs:
         test -d common/.git
         cd common
         git rev-parse --abbrev-ref HEAD
-        git rev-parse HEAD
 
     - name: Compile superuser.ko (${{ matrix.kmi }})
+      if: steps.cache.outputs.need == 'true'
       run: |
         set -e
         MODDIR="$GITHUB_WORKSPACE/su"
@@ -96,41 +167,40 @@ jobs:
         ./scripts/config --enable CONFIG_MODULE_UNLOAD
         make -j"$(nproc)" olddefconfig
         make -j"$(nproc)" modules_prepare
-
-        # Newer kernels (6.6+) need a real Module.symvers so modpost can
-        # resolve symbols; 5.x works with an empty table. Build the kernel
-        # once when possible, otherwise fall back to an empty symvers file.
-        # NOTE: do NOT export KBUILD_EXTRA_SYMBOLS pointing at the tree's own
-        # Module.symvers - that makes modpost report "'x' exported twice".
+        # 6.6+ needs a populated Module.symvers for modpost; 5.x accepts an
+        # empty one. Build the kernel when possible, else blank the table.
         if ! make -j"$(nproc)" vmlinux modules; then
           echo "full kernel build failed, using empty Module.symvers"
           : > Module.symvers
         fi
         test -f Module.symvers || : > Module.symvers
-
         make -j"$(nproc)" M="$MODDIR" modules
         find "$MODDIR" -name '*.ko' -exec ls -lh {} \;
 
     - name: Stage module (${{ matrix.kmi }})
+      if: steps.cache.outputs.need == 'true'
       run: |
         set -e
         KO=$(find "$GITHUB_WORKSPACE/su" -name '*.ko' | head -1)
         test -n "$KO"
-        mkdir -p "$GITHUB_WORKSPACE/out"
-        cp "$KO" "$GITHUB_WORKSPACE/out/superuser-${{ matrix.kmi }}.ko"
-        ls -lh "$GITHUB_WORKSPACE/out/"
-        # modinfo helps spot ABI mismatches
-        modinfo "$KO" 2>/dev/null | head -10 || true
+        mkdir -p out
+        cp "$KO" "out/superuser-${{ matrix.kmi }}.ko"
+        ls -lh out/
 
     - name: Upload module
+      if: steps.cache.outputs.need == 'true'
       uses: actions/upload-artifact@v4
       with:
         name: ko-${{ matrix.kmi }}
         path: out/superuser-${{ matrix.kmi }}.ko
         if-no-files-found: error
 
+  # ---------------------------------------------------------------------------
+  # 3. Collect every module (cached + freshly built) and build the APK.
+  # ---------------------------------------------------------------------------
   build:
-    needs: kernel-module
+    needs: [reuse, kernel-module]
+    if: always() && needs.reuse.result == 'success'
     runs-on: ubuntu-latest
 
     steps:
@@ -149,16 +219,28 @@ jobs:
       with:
         packages: 'platforms;android-34 build-tools;34.0.0 platform-tools'
 
-    - name: Download all kernel modules
+    - name: Download reused modules
       uses: actions/download-artifact@v4
+      continue-on-error: true
       with:
-        pattern: ko-*
+        name: ko-cached
+        path: /tmp/ko
+
+    - name: Download freshly built modules
+      uses: actions/download-artifact@v4
+      continue-on-error: true
+      with:
+        pattern: ko-android*
         path: /tmp/ko
         merge-multiple: true
 
-    - name: Bundle magiskboot and all kernel modules
+    - name: Bundle magiskboot and kernel modules
       run: |
         set -e
+        mkdir -p /tmp/ko
+        echo "== modules available =="
+        ls -lh /tmp/ko || true
+
         cd /tmp
         curl -sSL --retry 5 --retry-delay 5 \
           "https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk" \
@@ -178,15 +260,18 @@ jobs:
           fi
         done
 
-        ls -la /tmp/ko
-        mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets/ko"
+        KO_DEST="$GITHUB_WORKSPACE/app/src/main/assets/ko"
+        mkdir -p "$KO_DEST"
+        count=0
         for f in /tmp/ko/superuser-*.ko; do
-          test -f "$f" || continue
-          base=$(basename "$f")
-          cp "$f" "$GITHUB_WORKSPACE/app/src/main/assets/ko/$base"
-          echo "bundled $base ($(stat -c%s "$f") bytes)"
+          [ -f "$f" ] || continue
+          cp "$f" "$KO_DEST/"
+          count=$((count + 1))
+          echo "bundled $(basename "$f") ($(stat -c%s "$f") bytes)"
         done
-        ls -lh "$GITHUB_WORKSPACE/app/src/main/assets/ko/"
+        echo "total bundled modules: $count"
+        ls -lh "$KO_DEST"
+        test "$count" -gt 0
 
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
@@ -207,11 +292,15 @@ jobs:
         SRC=app/build/outputs/apk/debug/app-debug.apk
         test -f "$SRC"
         SHA=$(git rev-parse --short HEAD)
-        NAME="SuperUser-${SHA}.apk"
-        cp "$SRC" "$NAME"
-        echo "path=$NAME" >> "$GITHUB_OUTPUT"
-        sha256sum "$NAME"
-        ls -lh /tmp/ko/
+        cp "$SRC" "SuperUser-${SHA}.apk"
+        echo "path=SuperUser-${SHA}.apk" >> "$GITHUB_OUTPUT"
+        sha256sum "SuperUser-${SHA}.apk"
+        mkdir -p dist
+        cp "SuperUser-${SHA}.apk" dist/
+        for f in /tmp/ko/superuser-*.ko; do
+          [ -f "$f" ] && cp "$f" dist/
+        done
+        ls -lh dist/
 
     - name: Upload APK artifact
       uses: actions/upload-artifact@v4
@@ -221,14 +310,6 @@ jobs:
         if-no-files-found: error
         compression-level: 0
 
-    - name: Collect all ko files for release
-      run: |
-        set -e
-        mkdir -p dist
-        cp "${{ steps.apk.outputs.path }}" dist/
-        cp /tmp/ko/superuser-*.ko dist/ || true
-        ls -lh dist/
-
     - name: Publish release
       uses: softprops/action-gh-release@v2
       with:
@@ -237,21 +318,14 @@ jobs:
         body: |
           提交: ${{ github.sha }}
 
-          **APK**: `SuperUser-*.apk` — 含 magiskboot 与全部 KMI 的 superuser.ko
+          **APK** `SuperUser-*.apk` — 含 magiskboot 与全部 KMI 的 superuser.ko
 
-          **内核模块**（按 KMI 各自编译，可单独 insmod）:
-          ${{ env.KMI_LIST }}
+          **内核模块**（按 KMI 编译，可单独 insmod）:
+          `superuser-android12-5.10.ko` / `android13-5.10` / `android13-5.15` /
+          `android14-5.15` / `android14-6.1` / `android15-6.6` /
+          `android16-6.12` / `android17-6.18`
 
-          | KMI | 文件 |
-          |---|---|
-          | android12-5.10 | `superuser-android12-5.10.ko` |
-          | android13-5.10 | `superuser-android13-5.10.ko` |
-          | android13-5.15 | `superuser-android13-5.15.ko` |
-          | android14-5.15 | `superuser-android14-5.15.ko` |
-          | android14-6.1  | `superuser-android14-6.1.ko` |
-          | android15-6.6  | `superuser-android15-6.6.ko` |
-          | android16-6.12 | `superuser-android16-6.12.ko` |
-          | android17-6.18 | `superuser-android17-6.18.ko` |
+          本次新编译: `${{ needs.reuse.outputs.missing || '无（全部复用缓存）' }}`
         files: dist/*
         fail_on_unmatched_files: false
       env:
