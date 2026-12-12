@@ -341,12 +341,7 @@ jobs:
           ARGS="$ARGS -Pandroid.injected.signing.key.alias=$KEY_ALIAS"
           ARGS="$ARGS -Pandroid.injected.signing.key.password=$KEY_PASSWORD"
         fi
-        for i in 1 2 3; do
-          ./gradlew assembleRelease $ARGS --no-daemon --stacktrace && exit 0
-          echo "attempt $i failed, retrying after 20s"
-          sleep 20
-        done
-        exit 1
+        ./gradlew assembleRelease $ARGS --no-daemon --stacktrace
 
     - name: Verify APK signature
       run: |
@@ -360,12 +355,7 @@ jobs:
 
     - name: Build Debug APK
       run: |
-        for i in 1 2 3; do
-          ./gradlew assembleDebug --no-daemon --stacktrace && exit 0
-          echo "attempt $i failed, retrying after 20s"
-          sleep 20
-        done
-        exit 1
+        ./gradlew assembleDebug --no-daemon --stacktrace
 
     - name: Prepare artifacts
       id: apk
