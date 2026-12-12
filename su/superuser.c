@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 zyn
 // SPDX-License-Identifier: GPL-2.0
 /*
  * superuser.c - SuperUser kernel module

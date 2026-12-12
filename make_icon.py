@@ -1,0 +1,1 @@
+/tmp/make_icon.py

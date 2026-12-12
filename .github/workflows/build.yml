@@ -273,6 +273,25 @@ jobs:
         ls -lh "$KO_DEST"
         test "$count" -gt 0
 
+    - name: Generate launcher icons
+      run: |
+        # Icons are committed as PNGs; regenerate only when missing so the
+        # build does not depend on Pillow being available.
+        need=0
+        for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+          for n in ic_launcher_background ic_launcher_foreground; do
+            [ -s "app/src/main/res/drawable-$d/$n.png" ] || need=1
+          done
+        done
+        if [ "$need" = "1" ]; then
+          echo "some icons missing, regenerating with make_icon.py"
+          python3 -m pip install --quiet pillow
+          python3 make_icon.py
+        else
+          echo "all launcher icons present"
+        fi
+        ls -lh app/src/main/res/drawable-xxxhdpi/
+
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
