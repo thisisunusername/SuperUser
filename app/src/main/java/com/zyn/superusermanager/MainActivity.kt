@@ -203,7 +203,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSecurityState() {
-        val report = SecurityState().inspect()
+        val state = SecurityState()
+        val report = state.inspect()
         val text = report.checks.joinToString("\n") { c ->
             val mark = when (c.level) {
                 SecurityState.Level.OK -> "✓"
@@ -216,6 +217,12 @@ class MainActivity : AppCompatActivity() {
         if (text.isNotEmpty()) {
             securityBanner.text = text
             securityBanner.visibility = View.VISIBLE
+        }
+
+        // Dump the raw properties so the values can be verified.
+        val dump = state.relevantPropDump()
+        if (dump.isNotEmpty()) {
+            logText.text = "系统属性:\n$dump"
         }
     }
 
