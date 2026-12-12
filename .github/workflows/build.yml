@@ -104,12 +104,13 @@ jobs:
         echo "any=$([ -n "$MISSING" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
     - name: Upload reused modules
-      if: steps.plan.outputs.any == 'true'
+      if: always()
       uses: actions/upload-artifact@v4
       with:
         name: ko-cached
         path: ko/*.ko
         if-no-files-found: ignore
+        overwrite: true
 
   # ---------------------------------------------------------------------------
   # 2. Compile only the KMIs that are not cached yet.
