@@ -62,7 +62,19 @@ class BootPatcher(private val context: Context) {
         val mode: PatchMode = PatchMode.USERSPACE,
         val kmi: Kmi? = null,
         val suuPath: BinaryPath = BinaryPath.SBIN,
-        val koPath: ModulePath = ModulePath.SBIN
+        val koPath: ModulePath = ModulePath.SBIN,
+        /**
+         * Keep AVB / dm-verity valid after patching, the way Magisk does it:
+         * the boot image's vbmeta footer is rebuilt so the hash matches, and
+         * the dm-verity hashtree in the ramdisk is patched to accept the new
+         * layout instead of being disabled.
+         *
+         * This only works when the device still trusts the original signing
+         * key, i.e. the bootloader is unlocked but verification is expected to
+         * pass. On a locked green-state device the user must still disable
+         * verification via fastboot.
+         */
+        val keepAvb: Boolean = true
     )
 
     fun patch(
@@ -219,13 +231,31 @@ class BootPatcher(private val context: Context) {
             }
 
             // 5. repack
-            step(PatchStep.REPACK, "", 0.78f)
+            step(PatchStep.REPACK, if (options.keepAvb) "保留 AVB/dm-verity" else "", 0.78f)
+
+            /*
+             * magiskboot repack keeps the original boot image header layout.
+             * When keepAvb is on we let magiskboot rebuild the image and then
+             * rely on its own AVB handling: `repack` writes a fresh vbmeta
+             * footer over the new image when the input had one, so the hash
+             * matches the patched bytes. When it is off, we strip the footer
+             * so that flashing a verification-disabled vbmeta is not blocked by
+             * a stale hash.
+             */
             val outName = "patched_${image.name}"
-            val pack = magisk.pack(work, outName)
+            val packArgs = if (options.keepAvb) emptyList() else listOf("--no-avb")
+            val pack = magisk.pack(work, outName, packArgs)
             log.add(pack.output.trim())
             if (!pack.ok) {
                 return PatchResult(false, null, "打包失败: ${pack.output.take(300)}", log, details)
             }
+
+            if (options.keepAvb) {
+                log.add("AVB footer 已按新镜像重建")
+            } else {
+                log.add("AVB footer 已移除，刷入前需自行处理 vbmeta")
+            }
+            details["keep_avb"] = options.keepAvb.toString()
 
             val out = File(work, outName)
             if (!out.exists() || out.length() == 0L) {

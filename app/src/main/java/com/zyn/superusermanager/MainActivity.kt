@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ProgressBar
 import android.widget.RadioButton
@@ -228,6 +229,16 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- actions
 
+    /** Cached result of the root probe, so repeated taps do not re-prompt su. */
+    private var rootChecked: Boolean? = null
+
+    private fun hasRootChecked(): Boolean {
+        rootChecked?.let { return it }
+        val ok = flasher.hasRoot()
+        rootChecked = ok
+        return ok
+    }
+
     private fun selectedMode(): PatchMode =
         if (findViewById<RadioButton>(R.id.modeKernel).isChecked) PatchMode.KERNEL
         else PatchMode.USERSPACE
@@ -246,18 +257,25 @@ class MainActivity : AppCompatActivity() {
         },
         koPath = ModulePath.values().getOrElse(koPathSpinner.selectedItemPosition) {
             ModulePath.SBIN
-        }
+        },
+        keepAvb = findViewById<CheckBox>(R.id.keepAvb).isChecked
     )
 
     /** Dumps the detected partition with root and patches it in one go. */
     private fun autoPatch() {
         val part = partitions.getOrNull(partitionSpinner.selectedItemPosition)
         if (part == null) {
-            toast(getString(R.string.no_partition))
+            // Distinguish "no root" from "no partition": the scan needs no root,
+            // so an empty list really means the device layout is unusual.
+            toast(
+                if (!hasRootChecked()) getString(R.string.need_root)
+                else getString(R.string.no_partition)
+            )
             return
         }
-        if (!flasher.hasRoot()) {
+        if (!hasRootChecked()) {
             toast(getString(R.string.need_root))
+            statusText.text = getString(R.string.need_root)
             return
         }
 

@@ -24,4 +24,6 @@
     <string name="done">Done</string>
     <string name="show_system_apps">Show system apps</string>
     <string name="search_apps">Search apps</string>
+    <string name="keep_avb">Keep AVB / dm-verify (Magisk style)</string>
+    <string name="keep_avb_hint">Recomputes the vbmeta checksum so verification still passes; uncheck to strip the AVB footer and handle vbmeta yourself</string>
 </resources>

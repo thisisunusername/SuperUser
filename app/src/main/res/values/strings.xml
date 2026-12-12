@@ -24,4 +24,6 @@
     <string name="done">完成</string>
     <string name="show_system_apps">显示系统应用</string>
     <string name="search_apps">搜索应用</string>
+    <string name="keep_avb">保留 AVB / dm-verify（Magisk 方式）</string>
+    <string name="keep_avb_hint">重新计算 vbmeta 校验值，使校验仍能通过；未勾选则移除 AVB footer，需自行处理 vbmeta</string>
 </resources>

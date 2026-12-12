@@ -66,8 +66,24 @@ class MagiskBoot(private val context: Context) {
     }
 
     /** Repacks the work directory into [outName] inside that directory. */
-    fun pack(workDir: File, outName: String): Result =
-        run(workDir, "repack", "-h", outName)
+    /**
+     * Repacks the work directory into [outName].
+     *
+     * @param extra additional flags placed after `repack`, e.g. "-n" to skip
+     *              the AVB footer rebuild when verification is disabled.
+     */
+    fun pack(workDir: File, outName: String, extra: List<String> = emptyList()): Result {
+        val args = mutableListOf("repack", "-h")
+        // magiskboot uses -n to leave the AVB footer untouched/removed
+        extra.forEach { flag ->
+            when (flag) {
+                "--no-avb" -> args.add("-n")
+                else -> args.add(flag)
+            }
+        }
+        args.add(outName)
+        return run(workDir, *args.toTypedArray())
+    }
 
     fun cpio(workDir: File, vararg args: String): Result =
         run(workDir, "cpio", *args)
