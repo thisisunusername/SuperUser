@@ -8,6 +8,7 @@
         xmlns:tools="http://schemas.android.com/tools" />
 
     <application
+        android:name=".SuperUserApp"
         android:allowBackup="true"
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"

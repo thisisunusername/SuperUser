@@ -47,13 +47,19 @@ class PartitionScanner {
         for (base in candidates) {
             val dir = File(base)
             if (!dir.isDirectory) continue
-            dir.listFiles()?.forEach { f ->
+            val files = try {
+                dir.listFiles()
+            } catch (e: Throwable) {
+                // SELinux can forbid listing /dev/block for untrusted apps
+                null
+            } ?: continue
+            files.forEach { f ->
                 val top = f.name.uppercase()
                 val kind = classify(top)
                 if (kind == Partition.Kind.OTHER) return@forEach
                 val target = try {
                     f.canonicalPath
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     f.absolutePath
                 }
                 found[f.name] = Partition(
@@ -70,10 +76,15 @@ class PartitionScanner {
             for (base in listOf("/dev/block/by-name", "/dev/block/bootdevice/by-name")) {
                 val d = File(base)
                 if (!d.isDirectory) continue
-                d.listFiles()?.forEach { f ->
+                val files = try {
+                    d.listFiles()
+                } catch (e: Throwable) {
+                    null
+                } ?: continue
+                files.forEach { f ->
                     val n = f.name.lowercase()
                     if (n.contains("ramdisk") || n.contains("initboot") || n.contains("vbmeta")) {
-                        val target = try { f.canonicalPath } catch (e: Exception) { f.absolutePath }
+                        val target = try { f.canonicalPath } catch (e: Throwable) { f.absolutePath }
                         found[f.name] = Partition(
                             f.name, target, sizeOf(target), classify(f.name.uppercase())
                         )
