@@ -4,6 +4,10 @@
 package com.zyn.superusermanager.allowlist
 
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -25,8 +29,12 @@ class SuperUserActivity : AppCompatActivity() {
     private lateinit var adapter: AllowListAdapter
     private lateinit var banner: TextView
     private lateinit var statusText: TextView
+    private lateinit var showSystem: CheckBox
+    private lateinit var searchBox: EditText
 
     private var editable = false
+    private var all: List<AllowEntry> = emptyList()
+    private var query: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +47,8 @@ class SuperUserActivity : AppCompatActivity() {
 
         banner = findViewById(R.id.rootBanner)
         statusText = findViewById(R.id.allowStatus)
+        showSystem = findViewById(R.id.showSystem)
+        searchBox = findViewById(R.id.searchBox)
         val list: RecyclerView = findViewById(R.id.allowList)
 
         val state = rootState.detect()
@@ -53,13 +63,7 @@ class SuperUserActivity : AppCompatActivity() {
                 "✓ Root 可用（${state.manager}）\n列表改动会写入 ${AllowListStore.SYSTEM_PATH}"
         }
 
-        val entries = store.buildEntries(
-            packageManager,
-            rootState.fallbackDir(),
-            packageName
-        )
-
-        adapter = AllowListAdapter(entries, editable) { entry, granted ->
+        adapter = AllowListAdapter(emptyList(), editable) { entry, granted ->
             save(entry.packageName, granted)
         }
 
@@ -67,7 +71,38 @@ class SuperUserActivity : AppCompatActivity() {
         list.addItemDecoration(DividerItemDecoration(this, DividerItemDecoration.VERTICAL))
         list.adapter = adapter
 
-        updateStatus(entries)
+        showSystem.setOnCheckedChangeListener { _, _ -> reload() }
+        searchBox.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString()?.trim()?.lowercase() ?: ""
+                applyFilter()
+            }
+
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+
+        reload()
+    }
+
+    private fun reload() {
+        all = store.buildEntries(
+            packageManager,
+            rootState.fallbackDir(),
+            packageName,
+            includeSystem = showSystem.isChecked
+        )
+        applyFilter()
+    }
+
+    private fun applyFilter() {
+        val shown = if (query.isEmpty()) all else all.filter {
+            it.label.lowercase().contains(query) || it.packageName.lowercase().contains(query)
+        }
+        adapter.submit(shown)
+        val granted = shown.count { it.granted }
+        val sysCount = shown.count { it.isSystem }
+        statusText.text = "共 ${shown.size} 个应用（系统 $sysCount），已授权 $granted 个"
     }
 
     private fun save(pkg: String, granted: Boolean) {
@@ -77,18 +112,10 @@ class SuperUserActivity : AppCompatActivity() {
         }
         val current = store.read(rootState.fallbackDir()).toMutableMap()
         current[pkg] = granted
-        val ok = store.write(rootState.fallbackDir(), current)
-        if (!ok) {
+        if (!store.write(rootState.fallbackDir(), current)) {
             Toast.makeText(this, "写入失败（需要 root 或 /data/adb 可写）", Toast.LENGTH_SHORT).show()
         }
-        val entries = store.buildEntries(packageManager, rootState.fallbackDir(), packageName)
-        adapter.submit(entries)
-        updateStatus(entries)
-    }
-
-    private fun updateStatus(entries: List<AllowEntry>) {
-        val granted = entries.count { it.granted }
-        statusText.text = "共 ${entries.size} 个应用，已授权 $granted 个"
+        reload()
     }
 
     override fun onSupportNavigateUp(): Boolean {

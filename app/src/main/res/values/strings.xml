@@ -1,4 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SuperUser</string>
+
+    <!-- main screen -->
+    <string name="superuser_entry">超级用户（应用授权）</string>
+    <string name="section_mode">修补模式</string>
+    <string name="mode_userspace">用户空间模式（推荐，无需内核模块）</string>
+    <string name="mode_kernel">内核模式（加载 superuser.ko，仅 hook /system/bin/su）</string>
+    <string name="section_kmi">内核 KMI（内核模式使用）</string>
+    <string name="section_suu_path">suu 守护进程安装路径</string>
+    <string name="section_ko_path">内核模块安装路径</string>
+    <string name="section_partition">目标分区（修补/备份/刷写）</string>
+    <string name="pick_image">选择 boot / init_boot 镜像并修补</string>
+    <string name="auto_patch">自动检测分区并修补（需 Root）</string>
+    <string name="section_flash_target">刷写目标（留空使用上方分区）</string>
+    <string name="flash_target_hint">/dev/block/by-name/boot</string>
+    <string name="flash_button">刷入修补后的镜像</string>
+    <string name="backup_button">备份当前分区</string>
+
+    <string name="security_title">系统状态检查</string>
+    <string name="no_partition">未找到 boot / init_boot / ramdisk 分区</string>
+    <string name="need_root">此操作需要 Root 权限</string>
+    <string name="done">完成</string>
+    <string name="show_system_apps">显示系统应用</string>
+    <string name="search_apps">搜索应用</string>
 </resources>

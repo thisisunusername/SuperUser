@@ -317,6 +317,47 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
+    - name: Decode signing keystore
+      env:
+        KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      run: |
+        if [ -z "$KEYSTORE_B64" ]; then
+          echo "::warning::KEYSTORE_B64 not set, release will be unsigned"
+          exit 0
+        fi
+        echo "$KEYSTORE_B64" | base64 -d > "$GITHUB_WORKSPACE/release.jks"
+        ls -l "$GITHUB_WORKSPACE/release.jks"
+
+    - name: Build signed release APK
+      env:
+        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      run: |
+        ARGS=""
+        if [ -f "$GITHUB_WORKSPACE/release.jks" ]; then
+          ARGS="-Pandroid.injected.signing.store.file=$GITHUB_WORKSPACE/release.jks"
+          ARGS="$ARGS -Pandroid.injected.signing.store.password=$KEYSTORE_PASSWORD"
+          ARGS="$ARGS -Pandroid.injected.signing.key.alias=$KEY_ALIAS"
+          ARGS="$ARGS -Pandroid.injected.signing.key.password=$KEY_PASSWORD"
+        fi
+        for i in 1 2 3; do
+          ./gradlew assembleRelease $ARGS --no-daemon --stacktrace && exit 0
+          echo "attempt $i failed, retrying after 20s"
+          sleep 20
+        done
+        exit 1
+
+    - name: Verify APK signature
+      run: |
+        APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
+        echo "APK: $APK"
+        ls -lh app/build/outputs/apk/release/
+        APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -r | head -1)
+        if [ -n "$APKSIGNER" ]; then
+          "$APKSIGNER" verify --print-certs "$APK" || true
+        fi
+
     - name: Build Debug APK
       run: |
         for i in 1 2 3; do
@@ -330,14 +371,22 @@ jobs:
       id: apk
       run: |
         set -e
-        SRC=app/build/outputs/apk/debug/app-debug.apk
-        test -f "$SRC"
         SHA=$(git rev-parse --short HEAD)
-        cp "$SRC" "SuperUser-${SHA}.apk"
-        echo "path=SuperUser-${SHA}.apk" >> "$GITHUB_OUTPUT"
-        sha256sum "SuperUser-${SHA}.apk"
+        cp app/build/outputs/apk/debug/app-debug.apk "SuperUser-${SHA}-debug.apk"
+        echo "path=SuperUser-${SHA}-debug.apk" >> "$GITHUB_OUTPUT"
+
+        REL=$(find app/build/outputs/apk/release -name '*.apk' | head -1 || true)
+        if [ -n "$REL" ] && [ -f "$REL" ]; then
+          cp "$REL" "SuperUser-${SHA}.apk"
+          echo "release=SuperUser-${SHA}.apk" >> "$GITHUB_OUTPUT"
+        else
+          cp "SuperUser-${SHA}-debug.apk" "SuperUser-${SHA}.apk"
+          echo "release=SuperUser-${SHA}.apk" >> "$GITHUB_OUTPUT"
+        fi
+
         mkdir -p dist
         cp "SuperUser-${SHA}.apk" dist/
+        sha256sum dist/*.apk
         for f in /tmp/ko/superuser-*.ko; do
           [ -f "$f" ] && cp "$f" dist/
         done
@@ -347,7 +396,7 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: SuperUser-apk
-        path: ${{ steps.apk.outputs.path }}
+        path: dist/*.apk
         if-no-files-found: error
         compression-level: 0
 

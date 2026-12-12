@@ -10,7 +10,8 @@ import java.io.File
 data class AllowEntry(
     val packageName: String,
     val label: String,
-    val granted: Boolean
+    val granted: Boolean,
+    val isSystem: Boolean = false
 )
 
 /**
@@ -95,7 +96,8 @@ class AllowListStore {
     fun buildEntries(
         pm: PackageManager,
         fallbackDir: File,
-        selfPackage: String
+        selfPackage: String,
+        includeSystem: Boolean = true
     ): List<AllowEntry> {
         val stored = read(fallbackDir)
         val result = mutableListOf<AllowEntry>()
@@ -104,9 +106,9 @@ class AllowListStore {
         for (app in apps) {
             if (app.packageName == selfPackage) continue
             val isSystem = (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
-            if (isSystem) continue
+            if (isSystem && !includeSystem) continue
             val label = pm.getApplicationLabel(app).toString()
-            result.add(AllowEntry(app.packageName, label, stored[app.packageName] ?: false))
+            result.add(AllowEntry(app.packageName, label, stored[app.packageName] ?: false, isSystem))
         }
 
         // include stored packages that are no longer installed
