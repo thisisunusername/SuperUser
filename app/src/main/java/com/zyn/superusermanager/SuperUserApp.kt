@@ -11,6 +11,10 @@ import java.io.StringWriter
 /**
  * Records uncaught exceptions to a file so a crash report survives the process
  * dying, and lets the UI show it on next launch instead of dying silently.
+ *
+ * The file lives in the app's *external* files dir
+ * (/sdcard/Android/data/<pkg>/files/last_crash.txt) so it can be pulled with a
+ * file manager without root.
  */
 class SuperUserApp : Application() {
 
@@ -21,9 +25,9 @@ class SuperUserApp : Application() {
             try {
                 val sw = StringWriter()
                 throwable.printStackTrace(PrintWriter(sw))
-                File(filesDir, "last_crash.txt").writeText(
-                    "thread=${thread.name}\n\n" + sw.toString()
-                )
+                val target = crashFile(this) ?: return@setDefaultUncaughtExceptionHandler
+                target.parentFile?.mkdirs()
+                target.writeText("thread=${thread.name}\n\n$sw")
             } catch (e: Throwable) {
                 // never let the handler itself crash
             }
@@ -32,13 +36,21 @@ class SuperUserApp : Application() {
     }
 
     companion object {
-        fun lastCrash(dir: File): String? {
-            val f = File(dir, "last_crash.txt")
+        private const val NAME = "last_crash.txt"
+
+        /** External crash file, falling back to internal storage. */
+        fun crashFile(app: Application): File? {
+            val base = app.getExternalFilesDir(null) ?: app.filesDir
+            return File(base, NAME)
+        }
+
+        fun lastCrash(app: Application): String? {
+            val f = crashFile(app) ?: return null
             return if (f.exists()) f.readText() else null
         }
 
-        fun clearCrash(dir: File) {
-            File(dir, "last_crash.txt").delete()
+        fun clearCrash(app: Application) {
+            crashFile(app)?.delete()
         }
     }
 }
