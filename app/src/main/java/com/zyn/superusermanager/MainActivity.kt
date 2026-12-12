@@ -87,11 +87,20 @@ class MainActivity : AppCompatActivity() {
 
         flasher = Flasher(this)
 
-        statusText.text = checkSU()
-        setupKmiSpinner()
-        setupPathSpinners()
-        setupPartitions()
-        showSecurityState()
+        // Everything below touches the filesystem, the package manager or runs
+        // a shell command. Any failure here must never kill the activity, so
+        // each step is isolated.
+        statusText.text = safe("状态检测失败") { checkSU() } ?: ""
+        safe("模式列表加载失败") { setupKmiSpinner() }
+        safe("路径列表加载失败") { setupPathSpinners() }
+        safe("分区扫描失败") { setupPartitions() }
+        safe("安全状态检测失败") { showSecurityState() }
+
+        // Surface the previous crash instead of letting it die silently.
+        SuperUserApp.lastCrash(filesDir)?.let { crash ->
+            statusText.text = "上次启动崩溃：\n$crash"
+            SuperUserApp.clearCrash(filesDir)
+        }
 
         findViewById<Button>(R.id.superuserButton).setOnClickListener {
             startActivity(
@@ -115,6 +124,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------------------------------------------------------- setup
+
+    /** Runs [block], swallowing any exception so startup can never crash. */
+    private fun <T> safe(label: String, block: () -> T): T? = try {
+        block()
+    } catch (e: Throwable) {
+        logText.text = "$label: ${e.javaClass.simpleName}: ${e.message}"
+        null
+    }
 
     private fun setupKmiSpinner() {
         val bundled = BootPatcher(this).bundledKmis()
@@ -151,7 +168,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupPartitions() {
         worker.execute {
-            val list = scanner.scan()
+            val list = try {
+                scanner.scan()
+            } catch (e: Throwable) {
+                emptyList()
+            }
+            val auto = try {
+                scanner.autoDetect()
+            } catch (e: Throwable) {
+                null
+            }
             runOnUiThread {
                 partitions = list
                 if (list.isEmpty()) {
@@ -165,7 +191,6 @@ class MainActivity : AppCompatActivity() {
                         this, android.R.layout.simple_spinner_dropdown_item,
                         list.map { "${it.name} (${it.kind})" }
                     )
-                    val auto = scanner.autoDetect()
                     if (auto != null) {
                         val idx = partitions.indexOf(auto).coerceAtLeast(0)
                         partitionSpinner.setSelection(idx)
@@ -368,20 +393,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         try {
-            val p = Runtime.getRuntime().exec(arrayOf("sh", "-c", "lsmod | grep -q kernelsu"))
+            val p = Runtime.getRuntime().exec(arrayOf("sh", "-c", "lsmod 2>/dev/null | grep -q kernelsu"))
             if (p.waitFor() == 0) {
                 sb.append("✓ 已激活(KernelSU) - 内核模块 lsmod 输出中有 kernelsu\n\n")
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             // ignore
         }
 
         try {
-            val p = Runtime.getRuntime().exec(arrayOf("sh", "-c", "lsmod | grep -q superuser"))
+            val p = Runtime.getRuntime().exec(arrayOf("sh", "-c", "lsmod 2>/dev/null | grep -q superuser"))
             if (p.waitFor() == 0) {
                 sb.append("✓ 已激活(SuperUser 内核模式) - superuser.ko 已加载\n\n")
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             // ignore
         }
 
