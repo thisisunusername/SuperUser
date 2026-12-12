@@ -1,39 +1,51 @@
 # SuperUser SELinux Policy
 # This file will be converted to binary and injected into the ramdisk
-# It defines the sue domain and grants necessary permissions
+# It defines the su domain and grants necessary permissions
 
+# 1. 定义类型 (Types)
 type su, domain;
-type su_exec, exec_type;
+type su_exec, exec_type, file_type;
+
+# 定义 Socket 和 Allowlist 文件类型
+type su_socket, file_type;
+type su_socket, unix_stream_socket;
+type allowlist_file, file_type;
+
+# 允许 su 域跨 MLS 级别操作 (Android 13+ 需要)
 typeattribute su mlstransitory;
 
-# Allow su process
+# 2. 域转换 (Domain Transition) - 核心修复！
+# 允许 init 执行 su_exec 并自动转换到 su 域
+init_domain_transition(su)
+
+# 3. 允许 su 操作自身
 allow su self:file { open read write getattr lock create unlink rename execute };
 allow su self:dir { read write getattr add_name search remove_name };
 allow su self:socket { create read write getattr connect bind listen };
+allow su self:lnk_file { read getattr };
 
-# Allow su to access /dev/socket/suu
+# 4. Socket 通信权限
+# 允许 su 域读写 su_socket 并建立连接
 allow su su_socket:sock_file rw_file_perms;
 allow su su_socket:unix_stream_socket connectto;
 
-# Allow su to execute suu daemon
-allow su su_exec:file { read open execute };
+# 5. 允许 su 执行 suu 守护进程
+allow su su_exec:file { read open execute getattr };
 
-# Allow su to access allowlist file
+# 6. 允许 su 读写 Allowlist 文件
 allow su allowlist_file:file rw_file_perms;
 
-# Allow su to access system binaries and devices
+# 7. 系统文件和设备访问
 allow su system_file:dir { search read getattr };
 allow su device:chr_file rw_file_perms;
 allow su device:blk_file rw_file_perms;
 
-# Allow su to read/write to /proc/self/fd
+# 8. 允许读取 /proc 相关
 allow su proc:file read;
-allow su self:lnk_file { read getattr };
+allow su proc:dir { read search getattr };
 
-# Allow su to set UID/GID and capabilities
-allow su self:capability { setuid setgid };
-allow su self:setuid;
-allow su self:setgid;
-
-# Allow su to manage all processes (optional, for advanced use)
-# allow su domain:process { ptrace signal getattr setexec setfscreate };
+# 9. 设置 UID/GID 和 Capabilities (修复语法错误)
+# 允许 su 域设置自己的 uid/gid
+allow su self:capability { setuid setgid dac_override dac_read_search chown fowner };
+# 允许 su 域去改变其他进程的 uid/gid (如果想给应用授权的话)
+allow su domain:process { setuid setgid };
