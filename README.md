@@ -117,6 +117,25 @@ app/src/main/java/com/nexus/superuser/
 - 校验不通过时不会报告成功
 - 本项目仅供学习研究，刷机风险自负
 
+## 许可证
+
+本项目以 **AGPL-3.0-or-later** 发布，全文见 [LICENSE](LICENSE)。
+
+```
+SuperUser
+Copyright (C) 2026 zyn
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+```
+
 ## 致谢
 
 - [Magisk](https://github.com/topjohnwu/Magisk) — magiskboot 二进制来源

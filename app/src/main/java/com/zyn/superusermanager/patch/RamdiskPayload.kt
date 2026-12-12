@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 zyn
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 package com.zyn.superusermanager.patch
 
 /** Which backend gets embedded into the patched ramdisk. */
