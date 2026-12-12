@@ -97,9 +97,10 @@ class MainActivity : AppCompatActivity() {
         safe("安全状态检测失败") { showSecurityState() }
 
         // Surface the previous crash instead of letting it die silently.
-        SuperUserApp.lastCrash(filesDir)?.let { crash ->
-            statusText.text = "上次启动崩溃：\n$crash"
-            SuperUserApp.clearCrash(filesDir)
+        SuperUserApp.lastCrash(application)?.let { crash ->
+            val where = SuperUserApp.crashFile(application)?.absolutePath ?: ""
+            statusText.text = "上次启动崩溃（$where）：\n$crash"
+            SuperUserApp.clearCrash(application)
         }
 
         findViewById<Button>(R.id.superuserButton).setOnClickListener {
