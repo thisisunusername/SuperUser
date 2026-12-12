@@ -22,7 +22,9 @@ Android Root 管理器检测 + boot 镜像一键修补工具。
 1. 解包镜像（magiskboot unpack -h）
 2. 注入 `init.superuser.rc`（创建 `/dev/socket/suu`、定义 `suu_daemon` 服务）
 3. 向 `init.rc` 追加 `import /init.superuser.rc`
-4. （内核模式）注入 `superuser.ko` 到 `lib/modules/`，并在 rc 中 `insmod`
+4. （内核模式）把 `superuser.ko` 写入 ramdisk 内，并按顺序探测目录：
+   `/sbin` → `/debug_ramdisk` → `/first_stage_ramdisk/sbin` → `lib/modules`
+   （优先 `/sbin`，绝不放 `/system/lib/modules`），随后在 rc 中 `insmod`
 5. 若随包提供 `suu` 守护进程则一并注入
 6. 重新打包（magiskboot repack -h）
 7. 校验：再次解包，确认 rc / ko / insmod 全部就位

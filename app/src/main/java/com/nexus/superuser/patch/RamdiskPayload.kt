@@ -23,7 +23,20 @@ object RamdiskPayload {
     const val SOCKET_PATH = "/dev/socket/suu"
     const val DAEMON_PATH = "/system/bin/suu"
     const val KO_NAME = "superuser.ko"
-    const val KO_RAMDISK_DIR = "lib/modules"
+
+    /**
+     * Ramdisk locations tried in order for the kernel module. The patcher
+     * writes the module to the first path that the image actually supports.
+     */
+    val KO_SEARCH_DIRS = listOf(
+        "/sbin",              // primary: present on most modern ramdisks
+        "/debug_ramdisk",     // fallback for A/B devices with split ramdisks
+        "/first_stage_ramdisk/sbin",
+        "lib/modules"         // last resort, relative to ramdisk root
+    )
+
+    /** Absolute path used by the injected rc when loading the module. */
+    const val KO_INSMOD_PATH = "/sbin/$KO_NAME"
 
     /** Detects an already patched init.rc. */
     const val MARKER = "# --- SuperUser begin ---"
@@ -31,12 +44,12 @@ object RamdiskPayload {
     const val MODE_MARKER_KERNEL = "# superuser-mode: kernel"
     const val MODE_MARKER_USERSPACE = "# superuser-mode: userspace"
 
-    fun rcContent(mode: PatchMode): String {
+    fun rcContent(mode: PatchMode, koPath: String = KO_INSMOD_PATH): String {
         val modeLine = if (mode == PatchMode.KERNEL) MODE_MARKER_KERNEL else MODE_MARKER_USERSPACE
         val loadModule = if (mode == PatchMode.KERNEL) {
             """
     on post-fs-data
-        insmod /$KO_RAMDISK_DIR/$KO_NAME
+        insmod $koPath
             """.trimIndent()
         } else ""
 

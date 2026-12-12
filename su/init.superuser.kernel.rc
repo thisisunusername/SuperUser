@@ -1,18 +1,19 @@
 # SuperUser kernel backend init script.
 #
 # Unlike KernelSU this does NOT patch the kernel image and does NOT reserve a
-# magic syscall. The stock init is kept, and this rc file simply loads the
-# module and starts the daemon that owns /dev/socket/suu.
+# magic syscall. Stock init is kept; this rc only loads the module from the
+# ramdisk (/sbin) and starts the daemon owning /dev/socket/suu.
 
 on early-init
     mkdir /dev/socket 0755 root shell
     chmod 0755 /dev/socket
 
 # Load the SuperUser kernel module (hooks only /system/bin/su).
+# The module lives inside the ramdisk itself - NOT under /system/lib/modules.
+# Order: /sbin first, then /debug_ramdisk, /first_stage_ramdisk/sbin.
 on post-fs-data
-    insmod /system/lib/modules/superuser.ko
+    insmod /sbin/superuser.ko
 
-# Start the userspace daemon once the module is in place.
 service suu_daemon /system/bin/suu --daemonize
     class main
     user root
