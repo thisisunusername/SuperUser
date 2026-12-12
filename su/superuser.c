@@ -33,6 +33,16 @@
 #define SU_PATH "/system/bin/su"
 #define ALLOWLIST_PATH "/data/adb/superuser_allowlist.txt"
 
+/*
+ * filp_open()/kernel_read() live in the VFS internal namespace on 5.10/5.15
+ * GKI kernels. Without this import modpost rejects the module with
+ *   "uses symbol ... from namespace VFS_internal_... but does not import it".
+ * The macro is a no-op on trees without symbol namespaces.
+ */
+#if defined(MODULE_IMPORT_NS)
+MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+#endif
+
 static struct kprobe kp_su;
 
 /*

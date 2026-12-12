@@ -20,7 +20,7 @@
 static int access_allowlist(const char *app_name, const char *command) {
     const char *allowlist_file = "/data/adb/superuser_allowlist.txt";
     FILE *fp = fopen(allowlist_file, "r");
-    if (!fp) return 0;  # 默认拒绝
+    if (!fp) return 0;  
     
     char line[256];
     while (fgets(line, sizeof(line), fp)) {
@@ -28,7 +28,7 @@ static int access_allowlist(const char *app_name, const char *command) {
         if (sscanf(line, "%127s %127s", app, comm) == 2) {
             if (strcmp(app, app_name) == 0 && strcmp(comm, command) == 0) {
                 fclose(fp);
-                return 1;  # 允许
+                return 1; 
             }
         }
     }
@@ -39,7 +39,7 @@ static int access_allowlist(const char *app_name, const char *command) {
 static int check_blacklist(const char *app_name, const char *command) {
     const char *blacklist_file = "/data/adb/superuser_blacklist.txt";
     FILE *fp = fopen(blacklist_file, "r");
-    if (!fp) return 0;  # 默认允许
+    if (!fp) return 0; 
     
     char line[256];
     while (fgets(line, sizeof(line), fp)) {
@@ -47,7 +47,7 @@ static int check_blacklist(const char *app_name, const char *command) {
         if (sscanf(line, "%127s %127s", app, comm) == 2) {
             if (strcmp(app, app_name) == 0 && strcmp(comm, command) == 0) {
                 fclose(fp);
-                return 1;  # 黑名单拒绝
+                return 1;
             }
         }
     }
