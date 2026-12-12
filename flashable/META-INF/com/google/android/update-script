@@ -1,0 +1,9 @@
+# SuperUser recovery flashable
+#
+# This script is intentionally minimal: the real work happens in update-binary.
+# Recovery only needs to be told to run it with the standard arguments.
+
+show_progress(0.1, 0);
+show_progress(0.5, 0);
+show_progress(0.9, 0);
+set_progress(1.0);

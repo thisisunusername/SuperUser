@@ -1,0 +1,213 @@
+#!/sbin/sh
+# SPDX-FileCopyrightText: 2026 zyn
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# SuperUser recovery flashable installer.
+#
+# Runs inside a custom recovery (TWRP / OrangeFox / Lineage recovery).
+# Unlike the Magisk module, this does NOT rely on Magisk being present: it
+# patches the boot (or init_boot / ramdisk) partition directly - unpack with
+# magiskboot, inject the rc + suu, repack - then writes the result back.
+#
+# Everything is logged to /tmp/superuser_install.log and echoed to the screen.
+
+OUTFD=$2
+ZIPFILE=$3
+
+MAGISKBOOT="$MODPATH/tools/magiskboot"
+SUU="$MODPATH/tools/suu"
+RC="$MODPATH/tools/init.superuser.rc"
+BACKUP_DIR=/sdcard/SuperUser/backup
+WORK=/tmp/superuser_work
+
+ui_print() {
+  echo -e "ui_print $1\nui_print" >> /proc/self/fd/$OUTFD
+}
+
+log() {
+  echo "$*"
+  echo "$*" >> /tmp/superuser_install.log
+}
+
+abort() {
+  ui_print "! $1"
+  log "FATAL: $1"
+  exit 1
+}
+
+cleanup() {
+  cd /
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+ui_print "================================"
+ui_print " SuperUser installer"
+ui_print "================================"
+
+mkdir -p "$WORK" "$BACKUP_DIR"
+: > /tmp/superuser_install.log
+
+# ---------------------------------------------------------------- sanity
+[ -f "$MAGISKBOOT" ] || abort "magiskboot missing from the zip"
+chmod 755 "$MAGISKBOOT"
+[ -f "$SUU" ] && chmod 755 "$SUU"
+
+if ! "$MAGISKBOOT" --help >>/tmp/superuser_install.log 2>&1; then
+  # magiskboot returns non-zero for --help on some builds; just log it
+  log "magiskboot probe returned non-zero, continuing"
+fi
+
+# ---------------------------------------------------------------- partition
+# Try the common by-name locations, and handle vivo/huawei naming.
+find_partition() {
+  for base in /dev/block/by-name /dev/block/bootdevice/by-name /dev/block/platform/*/by-name; do
+    [ -d "$base" ] || continue
+    for name in "$@"; do
+      if [ -e "$base/$name" ]; then
+        echo "$base/$name"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+TARGET_NAME=""
+TARGET=""
+
+for cand in init_boot init_boot_a boot boot_a ramdisk ramdisk_a; do
+  TARGET=$(find_partition "$cand") && TARGET_NAME="$cand" && break
+done
+
+if [ -z "$TARGET" ]; then
+  ui_print "! No boot/init_boot/ramdisk partition found"
+  ui_print "! Available by-name entries:"
+  for base in /dev/block/by-name /dev/block/bootdevice/by-name; do
+    [ -d "$base" ] || continue
+    for f in "$base"/*; do
+      ui_print "  $(basename "$f")"
+    done
+    break
+  done
+  abort "无法自动定位启动分区，请改用应用内修补"
+fi
+
+# init_boot is preferred when present: it is the dedicated ramdisk partition on
+# Android 13+ and patching it leaves the kernel/AVB chain alone.
+ui_print "- target: $TARGET_NAME"
+ui_print "  $TARGET"
+log "target partition: $TARGET_NAME -> $TARGET"
+
+# ---------------------------------------------------------------- backup
+STAMP=$(date +%Y%m%d_%H%M%S)
+BACKUP="$BACKUP_DIR/${TARGET_NAME}-${STAMP}.img"
+ui_print "- backing up to /sdcard/SuperUser/backup"
+if dd if="$TARGET" of="$BACKUP" bs=4M 2>>/tmp/superuser_install.log; then
+  SIZE=$(stat -c %s "$BACKUP" 2>/dev/null || echo 0)
+  ui_print "  backup ok (${SIZE} bytes)"
+  log "backup: $BACKUP ($SIZE bytes)"
+else
+  abort "备份失败，已中止（不会修改分区）"
+fi
+
+# ---------------------------------------------------------------- unpack
+cd "$WORK" || abort "cannot enter work dir"
+ui_print "- unpacking image"
+
+dd if="$TARGET" of="$WORK/boot.img" bs=4M 2>>/tmp/superuser_install.log || abort "读取分区失败"
+"$MAGISKBOOT" unpack -h boot.img >>/tmp/superuser_install.log 2>&1 || abort "解包失败"
+
+if [ ! -f ramdisk.cpio ]; then
+  abort "该分区不包含 ramdisk，请改用 init_boot"
+fi
+
+# ---------------------------------------------------------------- inject rc
+ui_print "- injecting init rc"
+cp "$RC" init.superuser.rc
+
+# suu daemon goes into the ramdisk so it is available before /data mounts
+if [ -f "$SUU" ]; then
+  "$MAGISKBOOT" cpio ramdisk.cpio "mkdir 0755 sbin" >>/tmp/superuser_install.log 2>&1
+  "$MAGISKBOOT" cpio ramdisk.cpio "add 0755 sbin/suu suu" >>/tmp/superuser_install.log 2>&1 || \
+    cp "$SUU" suu && "$MAGISKBOOT" cpio ramdisk.cpio "add 0755 suu suu" >>/tmp/superuser_install.log 2>&1
+  log "suu injected"
+fi
+
+# kernel module: pick the one matching the running kernel
+KVER=$(uname -r)
+case "$KVER" in
+  6.18*) KMI="android17-6.18" ;;
+  6.12*) KMI="android16-6.12" ;;
+  6.6*)  KMI="android15-6.6"  ;;
+  6.1*)  KMI="android14-6.1"  ;;
+  5.15*) KMI="android14-5.15" ;;
+  5.10*) KMI="android12-5.10" ;;
+  *)     KMI="" ;;
+esac
+ui_print "- kernel $KVER (KMI ${KMI:-unknown})"
+
+KO=""
+if [ -n "$KMI" ] && [ -f "$MODPATH/ko/superuser-$KMI.ko" ]; then
+  KO="$MODPATH/ko/superuser-$KMI.ko"
+else
+  KO=$(ls "$MODPATH"/ko/superuser-*.ko 2>/dev/null | head -n 1)
+fi
+
+if [ -n "$KO" ]; then
+  ui_print "- injecting $(basename "$KO")"
+  cp "$KO" superuser.ko
+  "$MAGISKBOOT" cpio ramdisk.cpio "mkdir 0755 sbin" >>/tmp/superuser_install.log 2>&1
+  "$MAGISKBOOT" cpio ramdisk.cpio "add 0644 sbin/superuser.ko superuser.ko" >>/tmp/superuser_install.log 2>&1 \
+    || log "warn: failed to add ko to ramdisk"
+else
+  ui_print "! no matching kernel module, userspace mode only"
+fi
+
+"$MAGISKBOOT" cpio ramdisk.cpio "add 0644 init.superuser.rc init.superuser.rc" >>/tmp/superuser_install.log 2>&1 \
+  || abort "写入 rc 失败"
+
+# make init import it
+"$MAGISKBOOT" cpio ramdisk.cpio "extract ramdisk.cpio init.rc" >>/tmp/superuser_install.log 2>&1
+if [ -f init.rc ]; then
+  if ! grep -q 'superuser begin' init.rc; then
+    printf '\n# --- SuperUser begin ---\nimport /init.superuser.rc\n# --- SuperUser end ---\n' >> init.rc
+    "$MAGISKBOOT" cpio ramdisk.cpio "add 0750 init.rc init.rc" >>/tmp/superuser_install.log 2>&1
+    log "init.rc import appended"
+  else
+    log "init.rc already patched"
+  fi
+fi
+
+# ---------------------------------------------------------------- repack
+ui_print "- repacking"
+"$MAGISKBOOT" repack -h new-boot.img >>/tmp/superuser_install.log 2>&1 || abort "打包失败"
+[ -s new-boot.img ] || abort "输出镜像为空"
+
+# sanity: the repacked image must still unpack
+"$MAGISKBOOT" unpack -h new-boot.img >>/tmp/superuser_install.log 2>&1 || abort "校验失败（无法重新解包）"
+if ! "$MAGISKBOOT" cpio ramdisk.cpio 2>/dev/null | grep -q init.superuser.rc; then
+  abort "校验失败（ramdisk 中没有 rc）"
+fi
+ui_print "  verify ok"
+
+# ---------------------------------------------------------------- write back
+ui_print "- flashing patched image"
+if dd if=new-boot.img of="$TARGET" bs=4M 2>>/tmp/superuser_install.log; then
+  sync
+  ui_print "  done"
+else
+  ui_print "! write failed, restoring backup"
+  dd if="$BACKUP" of="$TARGET" bs=4M 2>>/tmp/superuser_install.log
+  sync
+  abort "写入失败，已回滚到备份"
+fi
+
+ui_print ""
+ui_print "SuperUser installed"
+ui_print "- reboot to activate"
+ui_print "- allowlist: /data/adb/superuser_allowlist.txt"
+ui_print "- backup: /sdcard/SuperUser/backup"
+
+log "install complete"
+exit 0

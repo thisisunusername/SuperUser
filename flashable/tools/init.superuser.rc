@@ -1,0 +1,20 @@
+# SuperUser - generated at flash time, do not edit
+# superuser-mode: kernel
+on early-init
+    mkdir /dev/socket 0755 root shell
+    chmod 0755 /dev/socket
+
+# Kernel module lives inside the ramdisk at /sbin (never /system/lib/modules)
+on post-fs-data
+    insmod /sbin/superuser.ko
+
+service suu_daemon /sbin/suu --daemonize
+    class main
+    user root
+    group root shell
+    socket suu stream 0660 root shell
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start suu_daemon

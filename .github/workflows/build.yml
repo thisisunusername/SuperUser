@@ -390,35 +390,83 @@ jobs:
         if-no-files-found: error
         compression-level: 0
 
-    - name: Build Magisk module zip
-      if: steps.apk.outputs.release != ''
+    - name: Build recovery flashable zips
       run: |
         set -e
-        STAGE=build/module
-        rm -rf "$STAGE" && mkdir -p "$STAGE"
-        cp module/module.prop "$STAGE/"
-        cp module/customize.sh "$STAGE/"
-        cp module/service.sh "$STAGE/"
-        chmod 755 "$STAGE/customize.sh" "$STAGE/service.sh"
-
-        # kernel modules, one per KMI
-        if ls /tmp/ko/superuser-*.ko >/dev/null 2>&1; then
-          mkdir -p "$STAGE/lib/modules"
-          cp /tmp/ko/superuser-*.ko "$STAGE/lib/modules/"
-        fi
-
-        # suu daemon (shipped inside the APK as a native lib)
-        if [ -f /tmp/magisk/lib/arm64-v8a/libsuu.so ]; then
-          mkdir -p "$STAGE/system/bin"
-          cp /tmp/magisk/lib/arm64-v8a/libsuu.so "$STAGE/system/bin/suu"
-          chmod 755 "$STAGE/system/bin/suu"
-        fi
-
         SHA=$(git rev-parse --short HEAD)
-        (cd "$STAGE" && zip -qr "$GITHUB_WORKSPACE/SuperUser-module-${SHA}.zip" .)
-        ls -lh "SuperUser-module-${SHA}.zip"
-        echo "module=SuperUser-module-${SHA}.zip" >> "$GITHUB_OUTPUT"
-        cp "SuperUser-module-${SHA}.zip" dist/
+        MAGISKBOOT=/tmp/magisk/lib/arm64-v8a/libmagiskboot.so
+        test -f "$MAGISKBOOT"
+
+        # ---------------------------------------------------------------
+        # 1. userspace-only zip: rc + suu, no kernel module at all
+        # ---------------------------------------------------------------
+        build_zip() {
+          local out="$1"; shift
+          local stage="/tmp/stage-$out"
+          rm -rf "$stage"
+          cp -a flashable "$stage"
+
+          # magiskboot is required by the installer
+          mkdir -p "$stage/tools"
+          cp "$MAGISKBOOT" "$stage/tools/magiskboot"
+          chmod 755 "$stage/tools/magiskboot"
+          chmod 755 "$stage/META-INF/com/google/android/update-binary"
+
+          # optional extras passed as KEY=VALUE pairs after the name
+          for pair in "$@"; do
+            local kind="${pair%%=*}"
+            local src="${pair#*=}"
+            case "$kind" in
+              suu)
+                cp "$src" "$stage/tools/suu"
+                chmod 755 "$stage/tools/suu"
+                ;;
+              ko)
+                mkdir -p "$stage/ko"
+                cp "$src" "$stage/ko/"
+                ;;
+              rc)
+                cp "$src" "$stage/tools/init.superuser.rc"
+                ;;
+            esac
+          done
+
+          (cd "$stage" && zip -qr "$GITHUB_WORKSPACE/$out" .)
+          ls -lh "$GITHUB_WORKSPACE/$out"
+          cp "$GITHUB_WORKSPACE/$out" dist/
+        }
+
+        # userspace rc (no insmod line)
+        sed 's|^on post-fs-data$|# (userspace mode: no kernel module)|; /insmod \/sbin\/superuser.ko/d' \
+          flashable/tools/init.superuser.rc > /tmp/rc-userspace
+
+        # suu daemon from the Magisk APK if present (not shipped yet -> optional)
+        SUU_SRC=""
+        if [ -f /tmp/magisk/lib/arm64-v8a/libsuu.so ]; then
+          SUU_SRC=/tmp/magisk/lib/arm64-v8a/libsuu.so
+        fi
+
+        if [ -n "$SUU_SRC" ]; then
+          build_zip "SuperUser-userspace-${SHA}.zip" "suu=$SUU_SRC" "rc=/tmp/rc-userspace"
+        else
+          build_zip "SuperUser-userspace-${SHA}.zip" "rc=/tmp/rc-userspace"
+        fi
+
+        # ---------------------------------------------------------------
+        # 2. one kernel-mode zip per KMI, each carrying only its own module
+        # ---------------------------------------------------------------
+        for ko in /tmp/ko/superuser-*.ko; do
+          [ -f "$ko" ] || continue
+          kmi=$(basename "$ko" .ko)
+          kmi=${kmi#superuser-}
+          if [ -n "$SUU_SRC" ]; then
+            build_zip "SuperUser-${kmi}-${SHA}.zip" "ko=$ko" "suu=$SUU_SRC"
+          else
+            build_zip "SuperUser-${kmi}-${SHA}.zip" "ko=$ko"
+          fi
+        done
+
+        ls -lh dist/
 
     - name: Publish release
       uses: softprops/action-gh-release@v2
