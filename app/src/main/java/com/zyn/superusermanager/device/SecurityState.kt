@@ -142,19 +142,35 @@ class SecurityState {
             "/dev/block/bootdevice/by-name/vbmeta_a"
         ).firstOrNull { File(it).exists() }
 
-        // getprop exposes the vbmeta version when AVB is active
+        /*
+         * The AVB version is reported on several property names depending on
+         * the bootloader. AVB 2.0 reports "2.0" and is the only version in
+         * practical use; 1.0 was an early prototype and never shipped widely.
+         * Never treat a version number as "disabled" - that was a bug.
+         */
         val ver = props["ro.boot.vbmeta.avb_version"]
             ?: props["ro.boot.vbmeta.version"]
-        val hasAvb = vbmeta != null || ver != null || props.containsKey("ro.boot.vbmeta.digest")
+            ?: props["ro.boot.avb_version"]
+            ?: props["ro.boot.vbmeta.version_major"]?.let { major ->
+                props["ro.boot.vbmeta.version_minor"]?.let { "$major.$it" } ?: major
+            }
+
+        val hasAvb = vbmeta != null || ver != null ||
+            props.containsKey("ro.boot.vbmeta.digest") ||
+            props.containsKey("ro.boot.vbmeta.device_state")
+
+        // Explicit opt-out flags only.
         val disabled = props["ro.boot.vbmeta.disable"] == "1" ||
-            props["ro.vbmeta.disable"] == "true"
+            props["ro.vbmeta.disable"] == "true" ||
+            cmdline.contains("androidboot.vbmeta.disable=1")
 
         return when {
             disabled -> Check("AVB", "已禁用", Level.OK, "可自由修改 boot")
             hasAvb -> {
                 val extra = listOfNotNull(
                     ver?.let { "版本 $it" },
-                    props["ro.boot.vbmeta.device_state"]?.let { "状态 $it" }
+                    props["ro.boot.vbmeta.device_state"]?.let { "state=$it" },
+                    props["ro.boot.vbmeta.hash_alg"]?.let { "算法 $it" }
                 ).joinToString("，")
                 Check(
                     "AVB（Android Verified Boot）",

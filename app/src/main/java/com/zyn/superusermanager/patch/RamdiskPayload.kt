@@ -16,16 +16,25 @@ enum class PatchMode(val label: String, val description: String) {
     )
 }
 
-/** Default install locations offered for the suu daemon binary. */
+/**
+ * Install locations for the suu daemon.
+ *
+ * Mirrors [ModulePath] so both binaries always agree on where they live, minus
+ * /lib/modules which is meant for kernel modules only.
+ */
 enum class BinaryPath(val path: String, val note: String) {
     SBIN("/sbin", "ramdisk 内 /sbin，最通用"),
     DEBUG_RAMDISK("/debug_ramdisk", "A/B 设备分离 ramdisk"),
-    DATA_ADB("/data/adb", "持久化，重启不丢但依赖 /data 挂载");
+    FIRST_STAGE("/first_stage_ramdisk/sbin", "第一段 init 可见"),
+    DATA_ADB("/data/adb", "持久化 /data/adb，依赖 /data 挂载");
 
     val display: String get() = "$path  —  $note"
 
+    val normalized: String get() = path.trimStart('/')
+
     companion object {
-        fun fromPath(p: String?): BinaryPath? = values().firstOrNull { it.path == p }
+        fun fromPath(p: String?): BinaryPath? =
+            values().firstOrNull { it.path == p || it.normalized == p?.trimStart('/') }
     }
 }
 
