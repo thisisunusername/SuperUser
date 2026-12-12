@@ -390,6 +390,36 @@ jobs:
         if-no-files-found: error
         compression-level: 0
 
+    - name: Build Magisk module zip
+      if: steps.apk.outputs.release != ''
+      run: |
+        set -e
+        STAGE=build/module
+        rm -rf "$STAGE" && mkdir -p "$STAGE"
+        cp module/module.prop "$STAGE/"
+        cp module/customize.sh "$STAGE/"
+        cp module/service.sh "$STAGE/"
+        chmod 755 "$STAGE/customize.sh" "$STAGE/service.sh"
+
+        # kernel modules, one per KMI
+        if ls /tmp/ko/superuser-*.ko >/dev/null 2>&1; then
+          mkdir -p "$STAGE/lib/modules"
+          cp /tmp/ko/superuser-*.ko "$STAGE/lib/modules/"
+        fi
+
+        # suu daemon (shipped inside the APK as a native lib)
+        if [ -f /tmp/magisk/lib/arm64-v8a/libsuu.so ]; then
+          mkdir -p "$STAGE/system/bin"
+          cp /tmp/magisk/lib/arm64-v8a/libsuu.so "$STAGE/system/bin/suu"
+          chmod 755 "$STAGE/system/bin/suu"
+        fi
+
+        SHA=$(git rev-parse --short HEAD)
+        (cd "$STAGE" && zip -qr "$GITHUB_WORKSPACE/SuperUser-module-${SHA}.zip" .)
+        ls -lh "SuperUser-module-${SHA}.zip"
+        echo "module=SuperUser-module-${SHA}.zip" >> "$GITHUB_OUTPUT"
+        cp "SuperUser-module-${SHA}.zip" dist/
+
     - name: Publish release
       uses: softprops/action-gh-release@v2
       with:

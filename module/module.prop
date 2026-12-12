@@ -1,0 +1,6 @@
+id=superuser
+name=SuperUser
+version=v1.0
+versionCode=1
+author=thisisunusername
+description=SuperUser kernel/userspace root manager. Installs the suu daemon and superuser.ko (which hooks only /system/bin/su), and manages the allowlist at /data/adb/superuser_allowlist.txt.
