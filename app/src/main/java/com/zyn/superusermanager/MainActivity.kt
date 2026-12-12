@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.Spinner
@@ -17,9 +18,16 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.zyn.superusermanager.device.Flasher
+import com.zyn.superusermanager.device.Partition
+import com.zyn.superusermanager.device.PartitionScanner
+import com.zyn.superusermanager.device.SecurityState
+import com.zyn.superusermanager.patch.BinaryPath
 import com.zyn.superusermanager.patch.BootPatcher
 import com.zyn.superusermanager.patch.Kmi
+import com.zyn.superusermanager.patch.ModulePath
 import com.zyn.superusermanager.patch.PatchMode
+import com.zyn.superusermanager.patch.PatchOptions
 import com.zyn.superusermanager.patch.PatchProgress
 import com.zyn.superusermanager.patch.PatchResult
 import java.io.File
@@ -28,24 +36,35 @@ import java.util.concurrent.Executors
 class MainActivity : AppCompatActivity() {
 
     private lateinit var statusText: TextView
+    private lateinit var securityBanner: TextView
     private lateinit var logText: TextView
     private lateinit var pickButton: Button
+    private lateinit var autoButton: Button
+    private lateinit var flashButton: Button
+    private lateinit var backupButton: Button
     private lateinit var progress: ProgressBar
+
     private lateinit var kmiSpinner: Spinner
+    private lateinit var suuPathSpinner: Spinner
+    private lateinit var koPathSpinner: Spinner
+    private lateinit var partitionSpinner: Spinner
+    private lateinit var flashTarget: EditText
+
     private var kmiList: List<Kmi> = emptyList()
     private var autoDetect = true
+    private var partitions: List<Partition> = emptyList()
+    private var lastPatched: File? = null
+
     private val worker = Executors.newSingleThreadExecutor()
+    private val scanner = PartitionScanner()
+    private lateinit var flasher: Flasher
 
     private val pickImage = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
         val target = copyToPrivate(uri)
-        if (target == null) {
-            toast("无法读取所选文件")
-        } else {
-            startPatch(target)
-        }
+        if (target == null) toast(getString(R.string.need_root)) else startPatch(target)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,24 +72,251 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         statusText = findViewById(R.id.statusText)
+        securityBanner = findViewById(R.id.securityBanner)
         logText = findViewById(R.id.logText)
         pickButton = findViewById(R.id.pickButton)
+        autoButton = findViewById(R.id.autoButton)
+        flashButton = findViewById(R.id.flashButton)
+        backupButton = findViewById(R.id.backupButton)
         progress = findViewById(R.id.progress)
         kmiSpinner = findViewById(R.id.kmiSpinner)
+        suuPathSpinner = findViewById(R.id.suuPathSpinner)
+        koPathSpinner = findViewById(R.id.koPathSpinner)
+        partitionSpinner = findViewById(R.id.partitionSpinner)
+        flashTarget = findViewById(R.id.flashTarget)
+
+        flasher = Flasher(this)
 
         statusText.text = checkSU()
         setupKmiSpinner()
+        setupPathSpinners()
+        setupPartitions()
+        showSecurityState()
 
         findViewById<Button>(R.id.superuserButton).setOnClickListener {
-            startActivity(Intent(this, com.zyn.superusermanager.allowlist.SuperUserActivity::class.java))
+            startActivity(
+                Intent(this, com.zyn.superusermanager.allowlist.SuperUserActivity::class.java)
+            )
         }
 
-        pickButton.setOnClickListener {
-            pickImage.launch(arrayOf("*/*"))
+        pickButton.setOnClickListener { pickImage.launch(arrayOf("*/*")) }
+        autoButton.setOnClickListener { autoPatch() }
+        backupButton.setOnClickListener { backupSelected() }
+        flashButton.setOnClickListener { flashPatched() }
+
+        partitionSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) {
+                val part = partitions.getOrNull(position) ?: return
+                if (flashTarget.text.isBlank()) flashTarget.setText(part.blockDevice)
+            }
+
+            override fun onNothingSelected(p: AdapterView<*>?) {}
         }
     }
 
-    /** Copies the SAF document into app storage so magiskboot can open it by path. */
+    // ---------------------------------------------------------------- setup
+
+    private fun setupKmiSpinner() {
+        val bundled = BootPatcher(this).bundledKmis()
+        kmiList = Kmi.values().toList()
+        val labels = kmiList.map { kmi ->
+            val mark = if (kmi in bundled) "✓" else "（未内置）"
+            "$mark ${kmi.label}"
+        }.toMutableList()
+        labels.add(0, "自动检测（${Kmi.detect()?.id ?: "未知"}）")
+        autoDetect = true
+
+        kmiSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, labels
+        )
+        kmiSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) {
+                autoDetect = position == 0
+            }
+
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+    }
+
+    private fun setupPathSpinners() {
+        suuPathSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            BinaryPath.values().map { it.display }
+        )
+        koPathSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            ModulePath.values().map { it.display }
+        )
+    }
+
+    private fun setupPartitions() {
+        worker.execute {
+            val list = scanner.scan()
+            runOnUiThread {
+                partitions = list
+                if (list.isEmpty()) {
+                    partitionSpinner.adapter = ArrayAdapter(
+                        this, android.R.layout.simple_spinner_dropdown_item,
+                        listOf(getString(R.string.no_partition))
+                    )
+                    flashTarget.setText("")
+                } else {
+                    partitionSpinner.adapter = ArrayAdapter(
+                        this, android.R.layout.simple_spinner_dropdown_item,
+                        list.map { "${it.name} (${it.kind})" }
+                    )
+                    val auto = scanner.autoDetect()
+                    if (auto != null) {
+                        val idx = partitions.indexOf(auto).coerceAtLeast(0)
+                        partitionSpinner.setSelection(idx)
+                        flashTarget.setText(auto.blockDevice)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showSecurityState() {
+        val report = SecurityState().inspect()
+        val text = report.checks.joinToString("\n") { c ->
+            val mark = when (c.level) {
+                SecurityState.Level.OK -> "✓"
+                SecurityState.Level.WARN -> "⚠"
+                SecurityState.Level.UNKNOWN -> "?"
+            }
+            val hint = if (c.hint.isNotEmpty()) "\n   ${c.hint}" else ""
+            "$mark ${c.title}: ${c.value}$hint"
+        }
+        if (text.isNotEmpty()) {
+            securityBanner.text = text
+            securityBanner.visibility = View.VISIBLE
+        }
+    }
+
+    // ---------------------------------------------------------------- actions
+
+    private fun selectedMode(): PatchMode =
+        if (findViewById<RadioButton>(R.id.modeKernel).isChecked) PatchMode.KERNEL
+        else PatchMode.USERSPACE
+
+    private fun selectedKmi(): Kmi? {
+        if (autoDetect) return Kmi.detect()
+        val pos = kmiSpinner.selectedItemPosition - 1
+        return if (pos in kmiList.indices) kmiList[pos] else Kmi.detect()
+    }
+
+    private fun options(): PatchOptions = PatchOptions(
+        mode = selectedMode(),
+        kmi = selectedKmi(),
+        suuPath = BinaryPath.values().getOrElse(suuPathSpinner.selectedItemPosition) {
+            BinaryPath.SBIN
+        },
+        koPath = ModulePath.values().getOrElse(koPathSpinner.selectedItemPosition) {
+            ModulePath.SBIN
+        }
+    )
+
+    /** Dumps the detected partition with root and patches it in one go. */
+    private fun autoPatch() {
+        val part = partitions.getOrNull(partitionSpinner.selectedItemPosition)
+        if (part == null) {
+            toast(getString(R.string.no_partition))
+            return
+        }
+        if (!flasher.hasRoot()) {
+            toast(getString(R.string.need_root))
+            return
+        }
+
+        busy(true)
+        statusText.text = "备份 ${part.name} …"
+        worker.execute {
+            val dump = File(flasher.backupDir(), "auto-${part.name}.img")
+            val r = flasher.root("dd if=${part.blockDevice} of=${dump.absolutePath} bs=4M 2>&1")
+            if (!r.ok || !dump.exists() || dump.length() == 0L) {
+                runOnUiThread {
+                    busy(false)
+                    statusText.text = "读取分区失败：${r.output.take(200)}"
+                }
+                return@execute
+            }
+            startPatchInternal(dump)
+        }
+    }
+
+    private fun backupSelected() {
+        val part = partitions.getOrNull(partitionSpinner.selectedItemPosition) ?: return
+        busy(true)
+        worker.execute {
+            val f = flasher.backup(part)
+            runOnUiThread {
+                busy(false)
+                statusText.text = if (f != null) "✓ 已备份到\n${f.absolutePath}"
+                else "备份失败（需要 Root）"
+            }
+        }
+    }
+
+    private fun flashPatched() {
+        val img = lastPatched
+        if (img == null || !img.exists()) {
+            toast("请先修补镜像")
+            return
+        }
+        val target = flashTarget.text.toString().trim().ifEmpty {
+            partitions.getOrNull(partitionSpinner.selectedItemPosition)?.blockDevice ?: ""
+        }
+        if (target.isEmpty()) {
+            toast("未选择刷写目标")
+            return
+        }
+        busy(true)
+        worker.execute {
+            val r = flasher.flash(img, target)
+            runOnUiThread {
+                busy(false)
+                statusText.text = if (r.ok) "✓ 已刷入 $target\n请重启设备"
+                else "✗ 刷入失败\n${r.output.take(300)}"
+            }
+        }
+    }
+
+    private fun startPatch(image: File) {
+        busy(true)
+        statusText.text = "开始修补: ${image.name}"
+        worker.execute { startPatchInternal(image) }
+    }
+
+    private fun startPatchInternal(image: File) {
+        val opts = options()
+        val result: PatchResult = BootPatcher(this).patch(image, opts) { p: PatchProgress ->
+            runOnUiThread {
+                progress.progress = (p.fraction * 100).toInt()
+                statusText.text = "${p.step.label}\n${p.message}"
+            }
+        }
+        runOnUiThread { showResult(result) }
+    }
+
+    private fun showResult(r: PatchResult) {
+        busy(false)
+        logText.text = r.log.joinToString("\n")
+        if (r.success) {
+            lastPatched = r.outputImage
+            statusText.text = "✓ 修补并校验成功\n\n输出文件:\n${r.outputImage?.absolutePath}"
+        } else {
+            statusText.text = "✗ 修补失败\n\n${r.message}"
+        }
+    }
+
+    private fun busy(on: Boolean) {
+        pickButton.isEnabled = !on
+        autoButton.isEnabled = !on
+        flashButton.isEnabled = !on
+        backupButton.isEnabled = !on
+        progress.visibility = if (on) ProgressBar.VISIBLE else ProgressBar.INVISIBLE
+    }
+
     private fun copyToPrivate(uri: Uri): File? = try {
         val name = queryDisplayName(uri) ?: "image.img"
         val dir = File(filesDir, "input").apply { mkdirs() }
@@ -92,72 +338,9 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
-    private fun startPatch(image: File) {
-        pickButton.isEnabled = false
-        progress.visibility = ProgressBar.VISIBLE
-        logText.text = ""
-        val mode = selectedMode()
-        val kmi = selectedKmi()
-        statusText.text = buildString {
-            append("开始修补: ${image.name}\n模式: ${mode.label}")
-            if (mode == PatchMode.KERNEL) append("\nKMI: ${kmi?.id ?: "未知"}")
-        }
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
-        worker.execute {
-            val result = BootPatcher(this).patch(image, mode, kmi) { p: PatchProgress ->
-                runOnUiThread {
-                    progress.progress = (p.fraction * 100).toInt()
-                    statusText.text = "${p.step.label}\n${p.message}"
-                }
-            }
-            runOnUiThread { showResult(result) }
-        }
-    }
-
-    private fun selectedMode(): PatchMode =
-        if (findViewById<RadioButton>(R.id.modeKernel).isChecked) PatchMode.KERNEL
-        else PatchMode.USERSPACE
-
-    private fun selectedKmi(): Kmi? {
-        if (autoDetect) return Kmi.detect()
-        val pos = kmiSpinner.selectedItemPosition - 1 // item 0 is "自动检测"
-        return if (pos in kmiList.indices) kmiList[pos] else Kmi.detect()
-    }
-
-    /** Populates the KMI spinner, marking which modules this APK actually has. */
-    private fun setupKmiSpinner() {
-        val bundled = BootPatcher(this).bundledKmis()
-        kmiList = Kmi.values().toList()
-        val labels = kmiList.map { kmi ->
-            val mark = if (kmi in bundled) "✓" else "（未内置）"
-            "$mark ${kmi.label}"
-        }.toMutableList()
-        labels.add(0, "自动检测（${Kmi.detect()?.id ?: "未知"}）")
-        autoDetect = true
-
-        kmiSpinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item, labels
-        )
-        kmiSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) {
-                autoDetect = position == 0
-            }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
-    }
-
-    private fun showResult(r: PatchResult) {
-        pickButton.isEnabled = true
-        logText.text = r.log.joinToString("\n")
-        statusText.text = if (r.success) {
-            "✓ 修补并校验成功\n\n输出文件:\n${r.outputImage?.absolutePath}"
-        } else {
-            "✗ 修补失败\n\n${r.message}"
-        }
-    }
-
-    private fun toast(msg: String) =
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    // ---------------------------------------------------------------- status
 
     private fun checkSU(): String {
         val sb = StringBuilder()
@@ -185,16 +368,25 @@ class MainActivity : AppCompatActivity() {
         }
 
         try {
-            val process = Runtime.getRuntime().exec(arrayOf("sh", "-c", "lsmod | grep -q kernelsu"))
-            if (process.waitFor() == 0) {
+            val p = Runtime.getRuntime().exec(arrayOf("sh", "-c", "lsmod | grep -q kernelsu"))
+            if (p.waitFor() == 0) {
                 sb.append("✓ 已激活(KernelSU) - 内核模块 lsmod 输出中有 kernelsu\n\n")
             }
         } catch (e: Exception) {
             // ignore
         }
 
+        try {
+            val p = Runtime.getRuntime().exec(arrayOf("sh", "-c", "lsmod | grep -q superuser"))
+            if (p.waitFor() == 0) {
+                sb.append("✓ 已激活(SuperUser 内核模式) - superuser.ko 已加载\n\n")
+            }
+        } catch (e: Exception) {
+            // ignore
+        }
+
         if (sb.toString().isEmpty()) {
-            sb.append("❌ 未检测到 Root 管理器\n\n使用下方按钮选择 boot/init_boot 镜像进行修补")
+            sb.append("❌ 未检测到 Root 管理器\n\n使用下方按钮修补 boot/init_boot 镜像")
         }
         return sb.toString()
     }

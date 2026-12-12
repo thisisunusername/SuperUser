@@ -57,12 +57,28 @@ class BootPatcher(private val context: Context) {
     /** KMIs bundled in this APK. */
     fun bundledKmis(): List<Kmi> = provider.bundledKmis()
 
-    fun patch(
+    /** Options chosen in the UI before starting a patch. */
+data class PatchOptions(
+    val mode: PatchMode = PatchMode.USERSPACE,
+    val kmi: Kmi? = null,
+    val suuPath: BinaryPath = BinaryPath.SBIN,
+    val koPath: ModulePath = ModulePath.SBIN
+)
+
+fun patch(
         image: File,
         mode: PatchMode,
         kmi: Kmi?,
         onStep: (PatchProgress) -> Unit
+    ): PatchResult = patch(image, PatchOptions(mode, kmi), onStep)
+
+fun patch(
+        image: File,
+        options: PatchOptions,
+        onStep: (PatchProgress) -> Unit
     ): PatchResult {
+        val mode = options.mode
+        val kmi = options.kmi
         val log = mutableListOf<String>()
         val details = mutableMapOf<String, String>()
 
@@ -75,6 +91,8 @@ class BootPatcher(private val context: Context) {
             step(PatchStep.PREPARE, "${image.name} · ${mode.label}", 0.02f)
             require(image.exists() && image.length() > 0L) { "镜像文件为空或不存在" }
             details["mode"] = mode.name
+            details["suu_dir"] = options.suuPath.path
+            details["ko_dir"] = options.koPath.dir
 
             val work = File(workRoot, "work_${System.currentTimeMillis()}").apply { mkdirs() }
             log.add("工作目录: ${work.absolutePath}")
@@ -102,27 +120,35 @@ class BootPatcher(private val context: Context) {
             }
             parseDetection(unpack.output, details)
 
-            // 1. pick where the kernel module will live (kernel mode only)
-            var koTargetDir: String? = null
-            var koInsmodPath = RamdiskPayload.KO_INSMOD_PATH
+            // 1. resolve install paths from the user's choices
+            val suuTarget = "${options.suuPath.path.trimEnd('/')}/${RamdiskPayload.SUU_NAME}"
+            var koInsmodPath = "${options.koPath.dir.trimEnd('/')}/${RamdiskPayload.KO_NAME}"
+            details["suu_path"] = suuTarget
+            log.add("suu 目标路径: $suuTarget")
+
             if (mode == PatchMode.KERNEL) {
-                koTargetDir = pickKernelModuleDir(work, log)
-                if (koTargetDir == null) {
-                    return PatchResult(
-                        false, null,
-                        "ramdisk 中找不到可用目录（/sbin、/debug_ramdisk、/lib/modules）",
-                        log, details
-                    )
+                // respect the chosen dir but verify the ramdisk really has it,
+                // otherwise fall back to the first existing candidate.
+                val entries = magisk.list(work).output
+                val wanted = options.koPath.normalized
+                val present = entries.lineSequence()
+                    .map { it.trim().removeSuffix("/") }
+                    .any { it == wanted || it.startsWith("$wanted/") }
+                if (!present) {
+                    log.add("所选模块目录 ${options.koPath.dir} 在 ramdisk 中不存在，尝试回退")
+                    val fallback = pickKernelModuleDir(work, log)
+                    if (fallback != null) {
+                        koInsmodPath = "/$fallback/${RamdiskPayload.KO_NAME}"
+                    }
                 }
-                koInsmodPath = "/$koTargetDir/${RamdiskPayload.KO_NAME}"
                 details["ko_path"] = koInsmodPath
                 log.add("内核模块目标路径: $koInsmodPath")
             }
 
-            // 2. rc file (references the resolved module path)
+            // 2. rc file (references the resolved paths)
             step(PatchStep.INJECT_RC, "${RamdiskPayload.RC_NAME} → $koInsmodPath", 0.4f)
             val rc = File(work, RamdiskPayload.RC_NAME)
-            rc.writeText(RamdiskPayload.rcContent(mode, koInsmodPath))
+            rc.writeText(RamdiskPayload.rcContent(mode, koInsmodPath, suuTarget))
             val addRc = magisk.add(work, rc, RamdiskPayload.RC_NAME, "0644")
             log.add(addRc.output.trim())
             if (!addRc.ok) {
@@ -151,7 +177,9 @@ class BootPatcher(private val context: Context) {
                 log.add("未内置 suu 守护进程，rc 已就绪，可由模块补充二进制")
                 details["daemon"] = "external"
             } else {
-                val r = magisk.add(work, daemon, "suu", "0755")
+                val dir = options.suuPath.path.trimStart('/')
+                magisk.cpio(work, "mkdir", dir, "0755")
+                val r = magisk.add(work, daemon, "${dir}/${RamdiskPayload.SUU_NAME}", "0755")
                 log.add(r.output.trim())
                 details["daemon"] = "bundled"
                 if (!r.ok) {
@@ -180,8 +208,8 @@ class BootPatcher(private val context: Context) {
                         log, details
                     )
                 }
-                magisk.cpio(work, "mkdir", koTargetDir!!, "0755")
-                val target = "$koTargetDir/${RamdiskPayload.KO_NAME}"
+                magisk.cpio(work, "mkdir", koInsmodPath.trimStart('/').substringBeforeLast('/'), "0755")
+                val target = koInsmodPath.trimStart('/')
                 val r = magisk.add(work, ko, target, "0644")
                 log.add(r.output.trim())
                 details["ko_size"] = ko.length().toString()
@@ -238,10 +266,10 @@ class BootPatcher(private val context: Context) {
             .filter { it.isNotEmpty() }
             .toSet()
 
-        for (dir in RamdiskPayload.KO_SEARCH_DIRS) {
-            val normalized = dir.trimStart('/')
+        for (path in ModulePath.values()) {
+            val normalized = path.normalized
             val present = entries.any { it == normalized || it.startsWith("$normalized/") }
-            log.add("探测 $dir: ${if (present) "存在" else "不存在"}")
+            log.add("探测 ${path.dir}: ${if (present) "存在" else "不存在"}")
             if (present) return normalized
         }
 

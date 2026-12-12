@@ -18,20 +18,28 @@
             android:lineSpacingExtra="3dp"
             android:textColor="#FF102030" />
 
+        <!-- Security banner: AVB / dm-verity / bootloader -->
+        <TextView
+            android:id="@+id/securityBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="#22FF9800"
+            android:padding="10dp"
+            android:textSize="12sp"
+            android:lineSpacingExtra="2dp"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/superuserButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:text="超级用户（应用授权）" />
+            android:layout_marginTop="16dp"
+            android:text="@string/superuser_entry" />
 
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="修补模式"
-            android:textSize="13sp"
-            android:textColor="#FF506070" />
+            style="@style.SectionLabel"
+            android:text="@string/section_mode" />
 
         <RadioGroup
             android:id="@+id/modeGroup"
@@ -44,25 +52,48 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:checked="true"
-                android:text="用户空间模式（推荐，无需内核模块）" />
+                android:text="@string/mode_userspace" />
 
             <RadioButton
                 android:id="@+id/modeKernel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="内核模式（加载 superuser.ko，仅 hook /system/bin/su）" />
+                android:text="@string/mode_kernel" />
         </RadioGroup>
 
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="内核 KMI（内核模式使用）"
-            android:textSize="13sp"
-            android:textColor="#FF506070" />
+            style="@style.SectionLabel"
+            android:text="@string/section_kmi" />
 
         <Spinner
             android:id="@+id/kmiSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            style="@style.SectionLabel"
+            android:text="@string/section_suu_path" />
+
+        <Spinner
+            android:id="@+id/suuPathSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            style="@style.SectionLabel"
+            android:text="@string/section_ko_path" />
+
+        <Spinner
+            android:id="@+id/koPathSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            style="@style.SectionLabel"
+            android:text="@string/section_partition" />
+
+        <Spinner
+            android:id="@+id/partitionSpinner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
@@ -71,7 +102,40 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="选择 boot / init_boot 镜像并修补" />
+            android:text="@string/pick_image" />
+
+        <Button
+            android:id="@+id/autoButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/auto_patch" />
+
+        <TextView
+            style="@style/SectionLabel"
+            android:text="@string/section_flash_target" />
+
+        <EditText
+            android:id="@+id/flashTarget"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/flash_target_hint"
+            android:inputType="text"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/flashButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/flash_button" />
+
+        <Button
+            android:id="@+id/backupButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/backup_button" />
 
         <ProgressBar
             android:id="@+id/progress"

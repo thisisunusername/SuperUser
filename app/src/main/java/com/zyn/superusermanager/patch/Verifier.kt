@@ -84,7 +84,7 @@ class Verifier(private val context: Context) {
         }
 
         if (mode == PatchMode.KERNEL) {
-            val koTarget = koPath ?: RamdiskPayload.KO_INSMOD_PATH
+            val koTarget = koPath ?: "/sbin/" + RamdiskPayload.KO_NAME
             if (!list.contains(RamdiskPayload.KO_NAME)) {
                 return Report(false, "内核模式缺少 $koTarget", messages, details)
             }

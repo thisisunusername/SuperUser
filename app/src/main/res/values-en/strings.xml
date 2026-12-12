@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SuperUser</string>
+
+    <!-- main screen -->
+    <string name="superuser_entry">Superuser (app permissions)</string>
+    <string name="section_mode">Patch mode</string>
+    <string name="mode_userspace">Userspace mode (recommended, no kernel module)</string>
+    <string name="mode_kernel">Kernel mode (load superuser.ko, hooks /system/bin/su only)</string>
+    <string name="section_kmi">Kernel KMI (kernel mode only)</string>
+    <string name="section_suu_path">suu daemon install path</string>
+    <string name="section_ko_path">Kernel module install path</string>
+    <string name="section_partition">Target partition (patch / backup / flash)</string>
+    <string name="pick_image">Choose boot / init_boot image and patch</string>
+    <string name="auto_patch">Detect partition automatically (requires root)</string>
+    <string name="section_flash_target">Flash target (empty = partition above)</string>
+    <string name="flash_target_hint">/dev/block/by-name/boot</string>
+    <string name="flash_button">Flash patched image</string>
+    <string name="backup_button">Back up current partition</string>
+
+    <string name="security_title">System state</string>
+    <string name="no_partition">No boot / init_boot / ramdisk partition found</string>
+    <string name="need_root">Root is required for this action</string>
+    <string name="done">Done</string>
+    <string name="show_system_apps">Show system apps</string>
+    <string name="search_apps">Search apps</string>
+</resources>
