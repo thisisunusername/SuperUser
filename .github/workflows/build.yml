@@ -240,7 +240,6 @@ jobs:
 
     - name: Download reused modules
       uses: actions/download-artifact@v4
-      if: needs.reuse.outputs.any == 'true'
       continue-on-error: true
       with:
         name: ko-cached
@@ -253,6 +252,9 @@ jobs:
         pattern: ko-android*
         path: /tmp/ko
         merge-multiple: true
+
+    - name: Ensure module directory exists
+      run: mkdir -p /tmp/ko && ls -lh /tmp/ko || true
 
     - name: Bundle magiskboot and kernel modules
       run: |
