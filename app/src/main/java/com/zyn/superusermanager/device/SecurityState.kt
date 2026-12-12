@@ -44,10 +44,95 @@ class SecurityState {
         checks += dmVerity(props, cmdline)
         checks += bootloader(props, cmdline)
         checks += verifiedBoot(props, cmdline)
+        checks += selinux()
+        checks += seccomp()
         return Report(checks)
     }
 
     // ---------------------------------------------------------------- checks
+
+    /**
+     * SELinux state, read from /sys/fs/selinux/enforce.
+     *
+     * 1 = enforcing, 0 = permissive. A missing directory means SELinux is
+     * compiled out of the kernel, which matters because our injected rc uses
+     * `seclabel u:r:su:s0` and the daemon needs to be able to run in that
+     * domain.
+     */
+    private fun selinux(): Check {
+        val enforceFile = File("/sys/fs/selinux/enforce")
+        val selinuxDir = File("/sys/fs/selinux")
+
+        if (!selinuxDir.exists()) {
+            return Check(
+                "SELinux", "内核未启用", Level.UNKNOWN,
+                "注入的 rc 依赖 seclabel u:r:su:s0，未启用时通常仍可用"
+            )
+        }
+
+        return try {
+            val raw = enforceFile.readText().trim()
+            when (raw) {
+                "1" -> Check(
+                    "SELinux", "enforcing", Level.WARN,
+                    "强制模式，注入的 su 域需匹配策略；必要时用 Magisk 补 sepolicy"
+                )
+                "0" -> Check("SELinux", "permissive", Level.OK)
+                else -> Check("SELinux", "未知值：$raw", Level.UNKNOWN)
+            }
+        } catch (e: Throwable) {
+            // The file is readable by apps in most ROMs, but not all.
+            val cmd = readCmdline()
+            val fromCmd = when {
+                cmd.contains("androidboot.selinux=permissive") -> "permissive（cmdline）"
+                cmd.contains("androidboot.selinux=enforcing") -> "enforcing（cmdline）"
+                else -> null
+            }
+            if (fromCmd != null) {
+                Check("SELinux", fromCmd, Level.UNKNOWN)
+            } else {
+                Check("SELinux", "无法读取 /sys/fs/selinux/enforce", Level.UNKNOWN)
+            }
+        }
+    }
+
+    /**
+     * Seccomp state from /proc/self/status.
+     *
+     * Mode 0 = disabled, 1 = strict, 2 = filter. Mode 2 is the useful one: a
+     * filter is installed, which is what Android does by default. This does not
+     * block our module (it hooks execve in kernel land) but it can block the
+     * suu daemon from using some syscalls, so it is worth surfacing.
+     */
+    private fun seccomp(): Check {
+        val status = try {
+            File("/proc/self/status").readText()
+        } catch (e: Throwable) {
+            return Check("Seccomp", "无法读取 /proc/self/status", Level.UNKNOWN)
+        }
+
+        val mode = Regex("^Seccomp:\\s*(\\d+)", RegexOption.MULTILINE)
+            .find(status)?.groupValues?.get(1)
+            ?: return Check("Seccomp", "未报告", Level.UNKNOWN)
+
+        val filters = Regex("^Seccomp_filters:\\s*(\\d+)", RegexOption.MULTILINE)
+            .find(status)?.groupValues?.get(1)
+
+        return when (mode) {
+            "0" -> Check("Seccomp", "未启用", Level.OK)
+            "1" -> Check(
+                "Seccomp", "strict", Level.WARN, "严格模式会限制大量系统调用"
+            )
+            "2" -> {
+                val detail = if (filters != null) "filter 模式（$filters 个过滤器）" else "filter 模式"
+                Check(
+                    "Seccomp", detail, Level.OK,
+                    "Android 默认开启，不影响内核模块 hook，但守护进程需兼容"
+                )
+            }
+            else -> Check("Seccomp", "模式 $mode", Level.UNKNOWN)
+        }
+    }
 
     private fun avb(props: Map<String, String>, cmdline: String): Check {
         val vbmeta = listOf(
@@ -206,9 +291,27 @@ class SecurityState {
             "ro.boot.vbmeta.avb_version",
             "ro.boot.vbmeta.device_state",
             "ro.boot.veritymode.managed",
+            "ro.boot.selinux",
+            "ro.build.selinux",
             "ro.crypto.state"
         )
         val props = readProps()
-        return keys.mapNotNull { k -> props[k]?.let { "$k = $it" } }.joinToString("\n")
+        val lines = mutableListOf<String>()
+        lines.add("getprop:")
+        lines.addAll(keys.mapNotNull { k -> props[k]?.let { "$k = $it" } })
+
+        // raw sysfs values, so mismatches are obvious
+        lines.add("/sys/fs/selinux/enforce = " + readSysfs("/sys/fs/selinux/enforce"))
+        val status = readSysfs("/proc/self/status")
+        Regex("^(Seccomp\\S*:.*)$", RegexOption.MULTILINE).findAll(status).forEach {
+            lines.add(it.groupValues[1].trim())
+        }
+        return lines.joinToString("\n")
+    }
+
+    private fun readSysfs(path: String): String = try {
+        File(path).readText().trim().ifEmpty { "(空)" }
+    } catch (e: Throwable) {
+        "(不可读)"
     }
 }
