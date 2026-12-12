@@ -46,15 +46,33 @@ jobs:
           echo "force rebuild requested, ignoring cache"
           exit 0
         fi
-        PREV=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName' || true)
-        if [ -z "$PREV" ]; then
-          echo "no previous release, nothing to reuse"
+
+        # Walk recent releases newest-first and take the first one that has a
+        # COMPLETE set of 8 modules. A successful-but-partial release (or a
+        # failed run) must not poison the cache.
+        ALL="android12-5.10 android13-5.10 android13-5.15 android14-5.15 android14-6.1 android15-6.6 android16-6.12 android17-6.18"
+        TAGS=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 8 --json tagName --jq '.[].tagName' || true)
+        if [ -z "$TAGS" ]; then
+          echo "no releases yet"
           exit 0
         fi
-        echo "reusing modules from $PREV"
-        gh release download "$PREV" --repo "$GITHUB_REPOSITORY" \
-          --pattern 'superuser-*.ko' --dir ko --clobber || true
-        ls -lh ko || true
+
+        for TAG in $TAGS; do
+          echo "checking $TAG"
+          rm -rf ko && mkdir -p ko
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'superuser-*.ko' --dir ko --clobber >/dev/null 2>&1 || true
+          n=$(ls ko/superuser-*.ko 2>/dev/null | wc -l)
+          echo "  $TAG has $n modules"
+          if [ "$n" -eq 8 ]; then
+            echo "using $TAG as cache source"
+            ls -lh ko
+            exit 0
+          fi
+        done
+
+        echo "no release has a complete module set, will rebuild"
+        rm -rf ko && mkdir -p ko
 
     - name: Plan which KMIs still need a build
       id: plan
